@@ -26,11 +26,11 @@ fn test_lazy_field_navigation() {
 
     let engine = Engine::new()
         .with_fetcher(NoImports)
-        .with_builtin("doubleNat", "Natural -> Natural", CountingDouble {
+        .with_scoped_builtin("Math", "doubleNat", "Natural -> Natural", CountingDouble {
             call_count: Arc::clone(&call_count),
         });
 
-    let input = r#"{ plain = 1, doubled = doubleNat 21 }"#;
+    let input = r#"{ plain = 1, doubled = Math.doubleNat 21 }"#;
 
     engine.eval_lazy(input, |lazy| {
         // Nothing evaluated yet.

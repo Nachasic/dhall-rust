@@ -106,20 +106,6 @@ fn test_multiple_scopes() {
     assert!(s.contains("10") && s.contains("Hello, world!"), "got: {}", s);
 }
 
-// ── Mixed flat + scoped builtins ─────────────────────────────────────
-
-#[test]
-fn test_mixed_flat_and_scoped() {
-    let engine = Engine::new()
-        .with_fetcher(NoImports)
-        .with_builtin("doubleNat", "Natural -> Natural", DoubleNat)
-        .with_scoped_builtin("Math", "addOne", "Natural -> Natural", AddOne);
-    assert_eq!(
-        engine.eval_str("doubleNat (Math.addOne 4)").unwrap().to_string(),
-        "10"
-    );
-}
-
 // ── Type error tests ─────────────────────────────────────────────────
 
 #[test]

@@ -45,14 +45,6 @@ use crate::Typed;
 /////////////////////////////////////////////////////////////////////////////////////////////////////
 // Ctxt
 
-/// A registered custom builtin: name + type signature + handler.
-#[derive(Clone)]
-pub struct CustomBuiltinEntry {
-    pub name: String,
-    pub type_sig: String,
-    pub handler: Arc<dyn for<'cx> CustomBuiltinHandler<'cx>>,
-}
-
 /// A group of custom builtins under a shared scope name (e.g. `Engine`).
 /// Accessed as `Engine.doubleNat`, `Engine.hashBuilder`, etc.
 #[derive(Clone)]
@@ -79,7 +71,6 @@ pub struct CtxtS<'cx> {
     imports: AppendVec<Box<StoredImport<'cx>>>,
     import_alternatives: AppendVec<Box<StoredImportAlternative<'cx>>>,
     import_results: AppendVec<Box<StoredImportResult<'cx>>>,
-    custom_builtins: Vec<CustomBuiltinEntry>,
     scoped_builtin_groups: Vec<ScopedBuiltinGroup>,
 }
 
@@ -89,7 +80,6 @@ impl<'cx> Default for CtxtS<'cx> {
             imports: AppendVec::new(),
             import_alternatives: AppendVec::new(),
             import_results: AppendVec::new(),
-            custom_builtins: Vec::new(),
             scoped_builtin_groups: Vec::new(),
         }
     }
@@ -109,12 +99,10 @@ impl Ctxt<'_> {
     }
 
     pub fn with_new_custom<T>(
-        builtins: Vec<CustomBuiltinEntry>,
         scoped_groups: Vec<ScopedBuiltinGroup>,
         f: impl for<'cx> FnOnce(Ctxt<'cx>) -> T,
     ) -> T {
         let mut cx = CtxtS::default();
-        cx.custom_builtins = builtins;
         cx.scoped_builtin_groups = scoped_groups;
         let cx = core::mem::ManuallyDrop::new(cx);
         let cx = Ctxt(&cx);
@@ -123,18 +111,6 @@ impl Ctxt<'_> {
 }
 
 impl<'cx> Ctxt<'cx> {
-    pub fn lookup_custom_builtin(&self, name: &str) -> Option<usize> {
-        self.0.custom_builtins.iter().position(|b| b.name == name)
-    }
-
-    pub fn call_custom_builtin(&self, id: usize, args: &[Nir<'cx>]) -> Option<Nir<'cx>> {
-        self.0.custom_builtins[id].handler.call(args, *self)
-    }
-
-    pub fn custom_builtin_name(&self, id: usize) -> &str {
-        &self.0.custom_builtins[id].name
-    }
-
     pub fn scoped_group_count(&self) -> usize {
         self.0.scoped_builtin_groups.len()
     }

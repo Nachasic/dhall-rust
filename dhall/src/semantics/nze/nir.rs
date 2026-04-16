@@ -94,9 +94,6 @@ pub enum NirKind<'cx> {
     /// Invariant: evaluation must not be able to progress with `normalize_operation`.
     /// This is used when an operation couldn't proceed further, for example because of variables.
     Op(OpKind<Nir<'cx>>),
-    /// A custom builtin that hasn't fully reduced yet.
-    /// Holds the Ctxt (for callback dispatch), builtin ID, and accumulated args.
-    CustomBuiltin(Ctxt<'cx>, usize, Vec<Nir<'cx>>),
     /// A scoped builtin namespace record. Field access dispatches to individual handlers.
     /// Holds the Ctxt and the group index in CtxtS::scoped_builtin_groups.
     CustomBuiltinScope(Ctxt<'cx>, usize),
@@ -191,17 +188,6 @@ impl<'cx> Nir<'cx> {
         let hir = match self.kind() {
             NirKind::Var(v) => HirKind::Var(venv.lookup(*v)),
             NirKind::AppliedBuiltin(closure) => closure.to_hirkind(venv),
-            NirKind::CustomBuiltin(cx, id, args) => {
-                // Round-trip as a variable application: customName arg1 arg2 ...
-                let name = cx.custom_builtin_name(*id);
-                let base = ExprKind::Var(crate::syntax::V(name.into(), 0));
-                HirKind::Expr(args.iter().fold(base, |acc, v| {
-                    ExprKind::Op(OpKind::App(
-                        Hir::new(HirKind::Expr(acc), Span::Artificial),
-                        v.to_hir(venv),
-                    ))
-                }))
-            }
             NirKind::CustomBuiltinScope(cx, group_id) => {
                 let group = cx.scoped_group(*group_id);
                 HirKind::Expr(ExprKind::Var(crate::syntax::V(
@@ -227,7 +213,7 @@ impl<'cx> Nir<'cx> {
                 }))
             }
             self_kind => HirKind::Expr(match self_kind {
-                NirKind::Var(..) | NirKind::AppliedBuiltin(..) | NirKind::CustomBuiltin(..)
+                NirKind::Var(..) | NirKind::AppliedBuiltin(..)
                 | NirKind::CustomBuiltinScope(..) | NirKind::ScopedCustomBuiltin(..) => {
                     unreachable!()
                 }

@@ -88,9 +88,9 @@ impl<'cx> CustomBuiltinHandler<'cx> for DoubleNat {
 }
 
 let engine = Engine::new()
-    .with_builtin("doubleNat", "Natural -> Natural", DoubleNat);
+    .with_scoped_builtin("Math", "doubleNat", "Natural -> Natural", DoubleNat);
 
-let result = engine.eval_str("doubleNat 21").unwrap();
+let result = engine.eval_str("Math.doubleNat 21").unwrap();
 assert_eq!(result.to_string(), "42");
 ```
 

@@ -17,7 +17,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use dhall::ctxt::{CustomBuiltinEntry, CustomBuiltinHandler, ScopedBuiltinField, ScopedBuiltinGroup};
+use dhall::ctxt::{CustomBuiltinHandler, ScopedBuiltinField, ScopedBuiltinGroup};
 use dhall::semantics::{Hir, HirKind, ImportFetcher, Nir, NirKind, NzEnv, TyEnv, type_with};
 use dhall::syntax::{ExprKind, Label};
 use dhall::{Ctxt, Parsed};
@@ -43,7 +43,6 @@ pub mod types {
 
 pub struct Engine {
     fetcher: Option<Arc<dyn for<'cx> ImportFetcher>>,
-    builtins: Vec<CustomBuiltinEntry>,
     scoped_builtins: Vec<ScopedBuiltinPending>,
 }
 
@@ -57,27 +56,12 @@ struct ScopedBuiltinPending {
 
 impl Engine {
     pub fn new() -> Self {
-        Engine { fetcher: None, builtins: Vec::new(), scoped_builtins: Vec::new() }
+        Engine { fetcher: None, scoped_builtins: Vec::new() }
     }
 
     /// Set a custom import fetcher.
     pub fn with_fetcher(mut self, fetcher: impl ImportFetcher + 'static) -> Self {
         self.fetcher = Some(Arc::new(fetcher));
-        self
-    }
-
-    /// Register a custom builtin with a Dhall type signature.
-    pub fn with_builtin(
-        mut self,
-        name: &str,
-        type_sig: &str,
-        handler: impl for<'cx> CustomBuiltinHandler<'cx> + 'static,
-    ) -> Self {
-        self.builtins.push(CustomBuiltinEntry {
-            name: name.to_owned(),
-            type_sig: type_sig.to_owned(),
-            handler: Arc::new(handler),
-        });
         self
     }
 
@@ -129,15 +113,14 @@ impl Engine {
     }
 
     pub fn eval_str(&self, input: &str) -> Result<dhall::syntax::Expr, dhall::error::Error> {
-        let entries = self.builtins.clone();
         let scoped_groups = self.build_scoped_groups();
 
-        Ctxt::with_new_custom(entries, scoped_groups, |cx| {
+        Ctxt::with_new_custom(scoped_groups, |cx| {
             let parsed = Parsed::parse_str(input)?;
             let name_env = self.build_name_env(cx);
             let resolved = self.resolve_with_names(cx, parsed, &name_env)?;
 
-            if self.builtins.is_empty() && self.scoped_builtins.is_empty() {
+            if self.scoped_builtins.is_empty() {
                 let typed = resolved.typecheck(cx)?;
                 return Ok(typed.normalize(cx).to_expr(cx));
             }
@@ -151,9 +134,6 @@ impl Engine {
 
     fn build_name_env(&self, cx: Ctxt<'_>) -> dhall::semantics::NameEnv {
         let mut env = dhall::semantics::NameEnv::new();
-        for b in &self.builtins {
-            env.insert_mut(&Label::from(b.name.as_str()));
-        }
         for i in 0..cx.scoped_group_count() {
             let group = cx.scoped_group(i);
             env.insert_mut(&Label::from(group.scope_name.as_str()));
@@ -165,16 +145,6 @@ impl Engine {
         use hashbrown::HashMap;
 
         let mut ty_env = TyEnv::new(cx);
-        for (i, b) in self.builtins.iter().enumerate() {
-            let type_hir = Parsed::parse_str(&b.type_sig)?
-                .skip_resolve(cx)?
-                .typecheck(cx)?
-                .as_hir()
-                .clone();
-            let ty = type_with(&ty_env, &type_hir, None)?.eval_to_type(&ty_env)?;
-            let nir = Nir::from_kind(NirKind::CustomBuiltin(cx, i, Vec::new()));
-            ty_env = ty_env.insert_value(&Label::from(b.name.as_str()), nir, ty);
-        }
         // Inject scoped builtin groups as record-typed variables.
         for group_id in 0..cx.scoped_group_count() {
             let group = cx.scoped_group(group_id);
@@ -292,15 +262,14 @@ impl Engine {
         input: &str,
         f: impl FnOnce(&Lazy<'_>) -> T,
     ) -> Result<T, dhall::error::Error> {
-        let entries = self.builtins.clone();
         let scoped_groups = self.build_scoped_groups();
 
-        Ctxt::with_new_custom(entries, scoped_groups, |cx| {
+        Ctxt::with_new_custom(scoped_groups, |cx| {
             let parsed = Parsed::parse_str(input)?;
             let name_env = self.build_name_env(cx);
             let resolved = self.resolve_with_names(cx, parsed, &name_env)?;
 
-            let (hir, env) = if self.builtins.is_empty() && self.scoped_builtins.is_empty() {
+            let (hir, env) = if self.scoped_builtins.is_empty() {
                 let typed = resolved.typecheck(cx)?;
                 (typed.as_hir().clone(), NzEnv::new(cx))
             } else {
