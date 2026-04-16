@@ -131,6 +131,17 @@ fn normalize_field<'cx>(v: &Nir<'cx>, field: &Label) -> Ret<'cx> {
             Some(r) => ret_ref(r),
             None => nothing_to_do(),
         },
+        NirKind::CustomBuiltinScope(cx, group_id) => {
+            match cx.scoped_group_field(*group_id, field.as_ref()) {
+                Some(field_id) => ret_kind(NirKind::ScopedCustomBuiltin(
+                    *cx,
+                    *group_id,
+                    field_id,
+                    Vec::new(),
+                )),
+                None => nothing_to_do(),
+            }
+        }
         UnionType(kts) => {
             ret_kind(UnionConstructor(field.clone(), kts.clone()))
         }

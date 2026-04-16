@@ -22,6 +22,14 @@ pub fn apply_any<'cx>(f: &Nir<'cx>, a: Nir<'cx>) -> NirKind<'cx> {
                 None => NirKind::CustomBuiltin(*cx, *id, new_args),
             }
         }
+        NirKind::ScopedCustomBuiltin(cx, group_id, field_id, args) => {
+            let mut new_args = args.clone();
+            new_args.push(a);
+            match cx.call_scoped_builtin(*group_id, *field_id, &new_args) {
+                Some(result) => result.kind().clone(),
+                None => NirKind::ScopedCustomBuiltin(*cx, *group_id, *field_id, new_args),
+            }
+        }
         _ => NirKind::Op(OpKind::App(f.clone(), a)),
     }
 }

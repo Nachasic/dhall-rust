@@ -17,7 +17,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use dhall::ctxt::{CustomBuiltinEntry, CustomBuiltinHandler};
+use dhall::ctxt::{CustomBuiltinEntry, CustomBuiltinHandler, ScopedBuiltinField, ScopedBuiltinGroup};
 use dhall::semantics::{Hir, HirKind, ImportFetcher, Nir, NirKind, NzEnv, TyEnv, type_with};
 use dhall::syntax::{ExprKind, Label};
 use dhall::{Ctxt, Parsed};
@@ -29,6 +29,7 @@ pub use fetcher::{DefaultFetcher, FallbackFetcher};
 pub mod types {
     pub use dhall::builtins::Builtin;
     pub use dhall::ctxt::CustomBuiltinHandler;
+    pub use dhall::ctxt::{ScopedBuiltinField, ScopedBuiltinGroup};
     pub use dhall::operations::OpKind;
     pub use dhall::semantics::{Hir, HirKind, ImportFetcher, ImportLocation, ImportLocationKind, LocalPath, Nir, NirKind, NoImports, TextLit};
     pub use dhall::syntax::{Expr, ExprKind, ImportMode, Label, NumKind, Span};
@@ -43,11 +44,20 @@ pub mod types {
 pub struct Engine {
     fetcher: Option<Arc<dyn for<'cx> ImportFetcher>>,
     builtins: Vec<CustomBuiltinEntry>,
+    scoped_builtins: Vec<ScopedBuiltinPending>,
+}
+
+/// Pending scoped builtin entry before grouping.
+struct ScopedBuiltinPending {
+    scope: String,
+    field: String,
+    type_sig: String,
+    handler: Arc<dyn for<'cx> CustomBuiltinHandler<'cx>>,
 }
 
 impl Engine {
     pub fn new() -> Self {
-        Engine { fetcher: None, builtins: Vec::new() }
+        Engine { fetcher: None, builtins: Vec::new(), scoped_builtins: Vec::new() }
     }
 
     /// Set a custom import fetcher.
@@ -71,15 +81,63 @@ impl Engine {
         self
     }
 
+    /// Register a scoped custom builtin under a namespace.
+    ///
+    /// ```ignore
+    /// engine.with_scoped_builtin("Engine", "doubleNat", "Natural -> Natural", DoubleNat)
+    /// ```
+    ///
+    /// This makes `Engine.doubleNat` available in Dhall expressions.
+    /// Multiple calls with the same scope name are grouped into one record.
+    pub fn with_scoped_builtin(
+        mut self,
+        scope: &str,
+        field: &str,
+        type_sig: &str,
+        handler: impl for<'cx> CustomBuiltinHandler<'cx> + 'static,
+    ) -> Self {
+        self.scoped_builtins.push(ScopedBuiltinPending {
+            scope: scope.to_owned(),
+            field: field.to_owned(),
+            type_sig: type_sig.to_owned(),
+            handler: Arc::new(handler),
+        });
+        self
+    }
+
+    /// Collect pending scoped builtins into groups keyed by scope name.
+    fn build_scoped_groups(&self) -> Vec<ScopedBuiltinGroup> {
+        let mut map: Vec<(String, Vec<ScopedBuiltinField>)> = Vec::new();
+        for p in &self.scoped_builtins {
+            if let Some(group) = map.iter_mut().find(|(s, _)| s == &p.scope) {
+                group.1.push(ScopedBuiltinField {
+                    field_name: p.field.clone(),
+                    type_sig: p.type_sig.clone(),
+                    handler: Arc::clone(&p.handler),
+                });
+            } else {
+                map.push((p.scope.clone(), vec![ScopedBuiltinField {
+                    field_name: p.field.clone(),
+                    type_sig: p.type_sig.clone(),
+                    handler: Arc::clone(&p.handler),
+                }]));
+            }
+        }
+        map.into_iter()
+            .map(|(scope_name, entries)| ScopedBuiltinGroup { scope_name, entries })
+            .collect()
+    }
+
     pub fn eval_str(&self, input: &str) -> Result<dhall::syntax::Expr, dhall::error::Error> {
         let entries = self.builtins.clone();
+        let scoped_groups = self.build_scoped_groups();
 
-        Ctxt::with_new_custom(entries, |cx| {
+        Ctxt::with_new_custom(entries, scoped_groups, |cx| {
             let parsed = Parsed::parse_str(input)?;
-            let name_env = self.build_name_env();
+            let name_env = self.build_name_env(cx);
             let resolved = self.resolve_with_names(cx, parsed, &name_env)?;
 
-            if self.builtins.is_empty() {
+            if self.builtins.is_empty() && self.scoped_builtins.is_empty() {
                 let typed = resolved.typecheck(cx)?;
                 return Ok(typed.normalize(cx).to_expr(cx));
             }
@@ -91,15 +149,21 @@ impl Engine {
         })
     }
 
-    fn build_name_env(&self) -> dhall::semantics::NameEnv {
+    fn build_name_env(&self, cx: Ctxt<'_>) -> dhall::semantics::NameEnv {
         let mut env = dhall::semantics::NameEnv::new();
         for b in &self.builtins {
             env.insert_mut(&Label::from(b.name.as_str()));
+        }
+        for i in 0..cx.scoped_group_count() {
+            let group = cx.scoped_group(i);
+            env.insert_mut(&Label::from(group.scope_name.as_str()));
         }
         env
     }
 
     fn build_ty_env<'cx>(&self, cx: Ctxt<'cx>) -> Result<TyEnv<'cx>, dhall::error::Error> {
+        use hashbrown::HashMap;
+
         let mut ty_env = TyEnv::new(cx);
         for (i, b) in self.builtins.iter().enumerate() {
             let type_hir = Parsed::parse_str(&b.type_sig)?
@@ -110,6 +174,29 @@ impl Engine {
             let ty = type_with(&ty_env, &type_hir, None)?.eval_to_type(&ty_env)?;
             let nir = Nir::from_kind(NirKind::CustomBuiltin(cx, i, Vec::new()));
             ty_env = ty_env.insert_value(&Label::from(b.name.as_str()), nir, ty);
+        }
+        // Inject scoped builtin groups as record-typed variables.
+        for group_id in 0..cx.scoped_group_count() {
+            let group = cx.scoped_group(group_id);
+            let mut kts = HashMap::new();
+            for entry in &group.entries {
+                let field_type_hir = Parsed::parse_str(&entry.type_sig)?
+                    .skip_resolve(cx)?
+                    .typecheck(cx)?
+                    .as_hir()
+                    .clone();
+                let field_ty_nir = type_with(&ty_env, &field_type_hir, None)?
+                    .eval(&ty_env);
+                kts.insert(Label::from(entry.field_name.as_str()), field_ty_nir);
+            }
+            let record_ty = Nir::from_kind(NirKind::RecordType(kts));
+            let ty = record_ty.to_type(dhall::syntax::Const::Type);
+            let nir = Nir::from_kind(NirKind::CustomBuiltinScope(cx, group_id));
+            ty_env = ty_env.insert_value(
+                &Label::from(group.scope_name.as_str()),
+                nir,
+                ty,
+            );
         }
         Ok(ty_env)
     }
@@ -206,13 +293,14 @@ impl Engine {
         f: impl FnOnce(&Lazy<'_>) -> T,
     ) -> Result<T, dhall::error::Error> {
         let entries = self.builtins.clone();
+        let scoped_groups = self.build_scoped_groups();
 
-        Ctxt::with_new_custom(entries, |cx| {
+        Ctxt::with_new_custom(entries, scoped_groups, |cx| {
             let parsed = Parsed::parse_str(input)?;
-            let name_env = self.build_name_env();
+            let name_env = self.build_name_env(cx);
             let resolved = self.resolve_with_names(cx, parsed, &name_env)?;
 
-            let (hir, env) = if self.builtins.is_empty() {
+            let (hir, env) = if self.builtins.is_empty() && self.scoped_builtins.is_empty() {
                 let typed = resolved.typecheck(cx)?;
                 (typed.as_hir().clone(), NzEnv::new(cx))
             } else {

@@ -97,6 +97,12 @@ pub enum NirKind<'cx> {
     /// A custom builtin that hasn't fully reduced yet.
     /// Holds the Ctxt (for callback dispatch), builtin ID, and accumulated args.
     CustomBuiltin(Ctxt<'cx>, usize, Vec<Nir<'cx>>),
+    /// A scoped builtin namespace record. Field access dispatches to individual handlers.
+    /// Holds the Ctxt and the group index in CtxtS::scoped_builtin_groups.
+    CustomBuiltinScope(Ctxt<'cx>, usize),
+    /// A single scoped builtin function extracted from a scope via field access.
+    /// Holds (Ctxt, group_id, field_id, accumulated_args).
+    ScopedCustomBuiltin(Ctxt<'cx>, usize, usize, Vec<Nir<'cx>>),
 }
 
 impl<'cx> Nir<'cx> {
@@ -196,8 +202,33 @@ impl<'cx> Nir<'cx> {
                     ))
                 }))
             }
+            NirKind::CustomBuiltinScope(cx, group_id) => {
+                let group = cx.scoped_group(*group_id);
+                HirKind::Expr(ExprKind::Var(crate::syntax::V(
+                    group.scope_name.as_str().into(),
+                    0,
+                )))
+            }
+            NirKind::ScopedCustomBuiltin(cx, group_id, field_id, args) => {
+                let group = cx.scoped_group(*group_id);
+                let scope_var = ExprKind::Var(crate::syntax::V(
+                    group.scope_name.as_str().into(),
+                    0,
+                ));
+                let field_access = ExprKind::Op(OpKind::Field(
+                    Hir::new(HirKind::Expr(scope_var), Span::Artificial),
+                    group.entries[*field_id].field_name.as_str().into(),
+                ));
+                HirKind::Expr(args.iter().fold(field_access, |acc, v| {
+                    ExprKind::Op(OpKind::App(
+                        Hir::new(HirKind::Expr(acc), Span::Artificial),
+                        v.to_hir(venv),
+                    ))
+                }))
+            }
             self_kind => HirKind::Expr(match self_kind {
-                NirKind::Var(..) | NirKind::AppliedBuiltin(..) | NirKind::CustomBuiltin(..) => {
+                NirKind::Var(..) | NirKind::AppliedBuiltin(..) | NirKind::CustomBuiltin(..)
+                | NirKind::CustomBuiltinScope(..) | NirKind::ScopedCustomBuiltin(..) => {
                     unreachable!()
                 }
                 NirKind::LamClosure {

@@ -53,6 +53,22 @@ pub struct CustomBuiltinEntry {
     pub handler: Arc<dyn for<'cx> CustomBuiltinHandler<'cx>>,
 }
 
+/// A group of custom builtins under a shared scope name (e.g. `Engine`).
+/// Accessed as `Engine.doubleNat`, `Engine.hashBuilder`, etc.
+#[derive(Clone)]
+pub struct ScopedBuiltinGroup {
+    pub scope_name: String,
+    pub entries: Vec<ScopedBuiltinField>,
+}
+
+/// A single field within a scoped builtin group.
+#[derive(Clone)]
+pub struct ScopedBuiltinField {
+    pub field_name: String,
+    pub type_sig: String,
+    pub handler: Arc<dyn for<'cx> CustomBuiltinHandler<'cx>>,
+}
+
 /// Trait for custom builtin dispatch.
 pub trait CustomBuiltinHandler<'cx> {
     fn call(&self, args: &[Nir<'cx>], cx: Ctxt<'cx>) -> Option<Nir<'cx>>;
@@ -64,6 +80,7 @@ pub struct CtxtS<'cx> {
     import_alternatives: AppendVec<Box<StoredImportAlternative<'cx>>>,
     import_results: AppendVec<Box<StoredImportResult<'cx>>>,
     custom_builtins: Vec<CustomBuiltinEntry>,
+    scoped_builtin_groups: Vec<ScopedBuiltinGroup>,
 }
 
 impl<'cx> Default for CtxtS<'cx> {
@@ -73,6 +90,7 @@ impl<'cx> Default for CtxtS<'cx> {
             import_alternatives: AppendVec::new(),
             import_results: AppendVec::new(),
             custom_builtins: Vec::new(),
+            scoped_builtin_groups: Vec::new(),
         }
     }
 }
@@ -92,10 +110,12 @@ impl Ctxt<'_> {
 
     pub fn with_new_custom<T>(
         builtins: Vec<CustomBuiltinEntry>,
+        scoped_groups: Vec<ScopedBuiltinGroup>,
         f: impl for<'cx> FnOnce(Ctxt<'cx>) -> T,
     ) -> T {
         let mut cx = CtxtS::default();
         cx.custom_builtins = builtins;
+        cx.scoped_builtin_groups = scoped_groups;
         let cx = core::mem::ManuallyDrop::new(cx);
         let cx = Ctxt(&cx);
         f(cx)
@@ -113,6 +133,34 @@ impl<'cx> Ctxt<'cx> {
 
     pub fn custom_builtin_name(&self, id: usize) -> &str {
         &self.0.custom_builtins[id].name
+    }
+
+    pub fn scoped_group_count(&self) -> usize {
+        self.0.scoped_builtin_groups.len()
+    }
+
+    pub fn scoped_group(&self, group_id: usize) -> &ScopedBuiltinGroup {
+        &self.0.scoped_builtin_groups[group_id]
+    }
+
+    /// Look up a field within a scoped group. Returns the field's handler index within the group.
+    pub fn scoped_group_field(&self, group_id: usize, field: &str) -> Option<usize> {
+        self.0.scoped_builtin_groups[group_id]
+            .entries
+            .iter()
+            .position(|e| e.field_name == field)
+    }
+
+    /// Call a scoped builtin handler.
+    pub fn call_scoped_builtin(
+        &self,
+        group_id: usize,
+        field_id: usize,
+        args: &[Nir<'cx>],
+    ) -> Option<Nir<'cx>> {
+        self.0.scoped_builtin_groups[group_id].entries[field_id]
+            .handler
+            .call(args, *self)
     }
 }
 impl<'cx> Deref for Ctxt<'cx> {
