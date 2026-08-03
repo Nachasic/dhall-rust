@@ -52,17 +52,11 @@
                 value = "${toolchain}/lib/rustlib/src/rust/library";
               }
             ];
-
             commands = [
-              {
-                name = "build";
-                help = "Build the workspace";
-                command = "cargo build $@";
-              }
               {
                 name = "test";
                 help = "Run workspace tests";
-                command = "cargo test --workspace $@";
+                command = "cargo test";
               }
             ];
           };
