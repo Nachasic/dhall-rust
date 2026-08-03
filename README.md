@@ -31,40 +31,6 @@ official tooling instead; instructions can be found
 
 ## Usage (at your own risk)
 
-There are two ways to integrate Dhall in your application:
-
-- **`serde_dhall`** for straightforward deserialization of Dhall values into Rust types via serde.
-- **`dhall_engine`** for programmatic control: custom builtin functions, pluggable import resolution, and lazy evaluation.
-
-### `serde_dhall`
-
-Add this to your `Cargo.toml`:
-
-```toml
-[dependencies]
-serde_dhall = "0.13.0"
-```
-
-Reading Dhall files is easy and leverages the wonderful [`serde`](https://crates.io/crates/serde) library.
-
-```rust
-use std::collections::BTreeMap;
-
-// Some Dhall data
-let data = "{ x = 1, y = 1 + 1 } : { x: Natural, y: Natural }";
-
-// Deserialize it to a Rust type.
-let deserialized_map: BTreeMap<String, u64> = serde_dhall::from_str(data).parse().unwrap();
-
-let mut expected_map = BTreeMap::new();
-expected_map.insert("x".to_string(), 1);
-expected_map.insert("y".to_string(), 2);
-
-assert_eq!(deserialized_map, expected_map);
-```
-
-### `dhall_engine`
-
 Add this to your `Cargo.toml`:
 
 ```toml
