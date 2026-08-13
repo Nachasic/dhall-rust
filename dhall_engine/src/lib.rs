@@ -293,7 +293,7 @@ impl ImportFetcher for ArcFetcher {
     fn chain(&self, base: &dhall::semantics::ImportLocation, import: &dhall::semantics::Import) -> Result<dhall::semantics::ImportLocation, dhall::error::Error> {
         self.0.chain(base, import)
     }
-    fn fetch(&self, location: &dhall::semantics::ImportLocation, mode: dhall::syntax::ImportMode) -> Result<dhall::semantics::ImportResponse, dhall::error::Error> {
-        self.0.fetch(location, mode)
+    fn fetch(&self, location: &dhall::semantics::ImportLocation, mode: dhall::syntax::ImportMode, request_headers: &[(String, String)]) -> Result<dhall::semantics::ImportResponse, dhall::error::Error> {
+        self.0.fetch(location, mode, request_headers)
     }
 }

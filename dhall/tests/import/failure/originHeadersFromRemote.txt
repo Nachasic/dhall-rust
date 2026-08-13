@@ -1,0 +1,7 @@
+error: import failed
+ --> <current file>:1:20
+  |
+...
+3 |     `User-Agent` = http://example.com as Text
+  |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^ missing import
+  |

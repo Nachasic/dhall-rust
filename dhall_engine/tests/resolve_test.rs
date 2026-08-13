@@ -21,7 +21,7 @@ impl ImportFetcher for InMemoryFetcher {
         }
     }
 
-    fn fetch(&self, location: &ImportLocation, _mode: ImportMode) -> Result<ImportResponse, dhall::error::Error> {
+    fn fetch(&self, location: &ImportLocation, _mode: ImportMode, _request_headers: &[(String, String)]) -> Result<ImportResponse, dhall::error::Error> {
         match location.kind() {
             ImportLocationKind::Local(path) => {
                 self.0.get(path).cloned()

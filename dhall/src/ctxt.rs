@@ -38,7 +38,7 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::semantics::{Import, ImportLocation, ImportNode, Nir};
+use crate::semantics::{Import, ImportLocation, ImportNode, Hir, Nir};
 use crate::syntax::Span;
 use crate::Typed;
 
@@ -182,6 +182,9 @@ pub struct StoredImport<'cx> {
     pub base_location: ImportLocation,
     pub import: Import,
     pub span: Span,
+    /// The resolved `using` header expression (as Hir), if any. Will be typechecked and
+    /// normalized during import fetching to extract request headers.
+    pub headers_hir: Option<Hir<'cx>>,
     result: Cell<Option<ImportResultId<'cx>>>,
 }
 
@@ -224,12 +227,14 @@ impl<'cx> Ctxt<'cx> {
         base_location: ImportLocation,
         import: Import,
         span: Span,
+        headers_hir: Option<Hir<'cx>>,
     ) -> ImportId<'cx> {
         let stored = StoredImport {
             cx: self,
             base_location,
             import,
             span,
+            headers_hir,
             result: Cell::new(None),
         };
         let id = self.0.imports.len();

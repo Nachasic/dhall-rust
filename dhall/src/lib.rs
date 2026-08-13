@@ -91,6 +91,26 @@ impl Parsed {
         resolve::resolve_with_fetcher(cx, self, fetcher)
     }
 
+    /// Resolve with a custom fetcher and origin headers.
+    pub fn resolve_with_fetcher_and_origin_headers<'cx>(
+        self,
+        cx: Ctxt<'cx>,
+        fetcher: Box<dyn ImportFetcher>,
+        origin_headers: semantics::OriginHeadersMap,
+    ) -> Result<Resolved<'cx>, Error> {
+        resolve::resolve_with_fetcher_and_origin_headers(cx, self, fetcher, origin_headers)
+    }
+
+    /// Resolve with a custom fetcher and raw DHALL_HEADERS string (lazy evaluation).
+    pub fn resolve_with_fetcher_and_raw_origin_headers<'cx>(
+        self,
+        cx: Ctxt<'cx>,
+        fetcher: Box<dyn ImportFetcher>,
+        raw_headers: String,
+    ) -> Result<Resolved<'cx>, Error> {
+        resolve::resolve_with_fetcher_and_raw_origin_headers(cx, self, fetcher, raw_headers)
+    }
+
     /// Like `resolve_with_fetcher`, but also pre-populates extra names.
     /// Custom builtin names should be inserted into `names` so the
     /// resulting `Hir` resolves them as variables instead of `MissingVar`.

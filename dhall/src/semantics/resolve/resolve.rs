@@ -9,7 +9,7 @@ use crate::builtins::Builtin;
 use crate::error::ErrorBuilder;
 use crate::error::{Error, ImportError};
 use crate::operations::{BinOp, OpKind};
-use crate::semantics::{mkerr, Hir, HirKind, ImportContent, ImportEnv, ImportFetcher, NameEnv, NoImports, Type};
+use crate::semantics::{mkerr, Hir, HirKind, ImportContent, ImportEnv, ImportFetcher, NameEnv, Nir, NoImports, Type};
 use crate::syntax;
 use crate::syntax::{
     Expr, ExprKind, FilePath, ImportMode, ImportTarget, Span,
@@ -22,7 +22,7 @@ use crate::{
 #[cfg(not(target_arch = "wasm32"))]
 use url::Url;
 
-// TODO: evaluate import headers
+// Import type used in stored imports (headers are extracted separately as `headers_expr`)
 pub type Import = syntax::Import<()>;
 
 /// Check CORS compliance for a child import fetched from a remote parent.
@@ -275,14 +275,98 @@ fn desugar(expr: &Expr) -> Cow<'_, Expr> {
     }
 }
 
+/// Extract key-value pairs from a normalized Dhall header expression.
+/// Expects: `List { mapKey : Text, mapValue : Text }`
+/// Returns: Vec of (header_name, header_value)
+fn extract_headers_from_nir<'cx>(nir: &Nir<'cx>) -> Result<Vec<(String, String)>, Error> {
+    use crate::semantics::NirKind;
+    let mut headers = Vec::new();
+    match nir.kind() {
+        NirKind::EmptyListLit(_) => Ok(headers),
+        NirKind::NEListLit(elems) => {
+            for elem in elems {
+                match elem.kind() {
+                    NirKind::RecordLit(fields) => {
+                        let key = fields.get("mapKey")
+                            .and_then(|v| match v.kind() {
+                                NirKind::TextLit(t) => Some(t.as_text()?),
+                                _ => None,
+                            })
+                            .ok_or_else(|| Error::from(ImportError::Missing))?;
+                        let value = fields.get("mapValue")
+                            .and_then(|v| match v.kind() {
+                                NirKind::TextLit(t) => Some(t.as_text()?),
+                                _ => None,
+                            })
+                            .ok_or_else(|| Error::from(ImportError::Missing))?;
+                        headers.push((key, value));
+                    }
+                    _ => return Err(ImportError::Missing.into()),
+                }
+            }
+            Ok(headers)
+        }
+        _ => Err(ImportError::Missing.into()),
+    }
+}
+
+/// Evaluate a `using` header expression that's already been resolved (as Hir):
+/// typecheck with an empty context, normalize, and extract key-value pairs.
+/// If the expression contains unbound variables (as required by the spec to fail),
+/// this will return an error.
+fn evaluate_headers_hir<'cx>(
+    cx: Ctxt<'cx>,
+    headers_hir: &Hir<'cx>,
+) -> Result<Vec<(String, String)>, Error> {
+    // Check for MissingVar in the Hir — these indicate unbound variables
+    // which should cause a type error per the spec.
+    if hir_has_unbound_var(headers_hir) {
+        return Err(ImportError::Missing.into());
+    }
+    // Wrap in Resolved and typecheck
+    let resolved = Resolved(headers_hir.clone());
+    let typed = resolved.typecheck(cx)?;
+    // Normalize
+    let normalized = typed.normalize(cx);
+    let nir = normalized.as_nir();
+    extract_headers_from_nir(nir)
+}
+
+/// Check if a Hir contains any MissingVar or Var nodes (unbound variables).
+/// Since header expressions are typechecked with an empty context,
+/// any variable reference is invalid per the spec.
+fn hir_has_unbound_var<'cx>(hir: &Hir<'cx>) -> bool {
+    match hir.kind() {
+        HirKind::MissingVar(_) => true,
+        HirKind::Var(_) => true,
+        HirKind::Expr(kind) => {
+            // We need to recursively check sub-expressions.
+            // Use a simple flag-based approach.
+            let mut found = false;
+            kind.map_ref(|child_hir: &Hir<'cx>| {
+                if hir_has_unbound_var(child_hir) {
+                    found = true;
+                }
+                child_hir.clone()
+            });
+            found
+        }
+        HirKind::Import(_) | HirKind::ImportAlternative(_, _, _) => false,
+    }
+}
+
 /// Fetch the import and store the result in the global context.
 fn fetch_import<'cx>(
     env: &mut ImportEnv<'cx>,
     import_id: ImportId<'cx>,
 ) -> Result<ImportResultId<'cx>, Error> {
+    // Ensure origin headers are evaluated (lazy evaluation on first use)
+    env.evaluate_raw_origin_headers()?;
+
     let cx = env.cx();
     let import = &cx[import_id].import;
     let span = cx[import_id].span.clone();
+    let headers_hir = cx[import_id].headers_hir.clone();
 
     let location = env.fetcher().chain(&cx[import_id].base_location, import)?;
     let base_location = cx[import_id].base_location.clone();
@@ -292,6 +376,19 @@ fn fetch_import<'cx>(
         let res_id = cx.push_import_result(typed);
         return Ok(res_id);
     }
+
+    // Evaluate inline `using` headers if present
+    let inline_headers = if let Some(ref hdr_hir) = headers_hir {
+        evaluate_headers_hir(cx, hdr_hir)?
+    } else {
+        Vec::new()
+    };
+
+    // Get origin headers for this location
+    let origin_headers = env.get_origin_headers(&location);
+
+    // Merge: origin headers override inline headers
+    let request_headers = merge_headers(&inline_headers, &origin_headers);
 
     // If the import is in the in-memory cache return the cached contents.
     // Otherwise fetch the import.
@@ -307,10 +404,17 @@ fn fetch_import<'cx>(
                         .typecheck(cx)?
                 }
                 _ => {
-                    let response = env.fetcher().fetch(&location, location.mode)?;
+                    let response = env.fetcher().fetch(&location, location.mode, &request_headers)?;
                     // CORS check: verify child's headers allow this cross-origin import
                     cors_compliant(&base_location, &location, &response.headers)?;
-                    match location.mode {
+
+                    // For header forwarding: set the parent headers on the env
+                    // so child imports from same origin can inherit them.
+                    let prev_headers = env.take_parent_headers();
+                    // Determine headers to forward: only for same-origin child imports
+                    env.set_parent_headers(location.clone(), request_headers.clone());
+
+                    let result = match location.mode {
                         ImportMode::Code => {
                             let source = match response.content {
                                 ImportContent::Text(s) => s,
@@ -352,7 +456,11 @@ fn fetch_import<'cx>(
                             }
                         }
                         ImportMode::Location => unreachable!(),
-                    }
+                    };
+
+                    // Restore previous parent headers
+                    env.restore_parent_headers(prev_headers);
+                    result
                 }
             };
             Ok(typed)
@@ -384,6 +492,30 @@ fn fetch_import<'cx>(
     env.write_to_disk_cache(&import.hash, res_id);
 
     Ok(res_id)
+}
+
+/// Merge inline headers with origin headers. Origin headers override inline.
+fn merge_headers(
+    inline: &[(String, String)],
+    origin: &[(String, String)],
+) -> Vec<(String, String)> {
+    if origin.is_empty() {
+        return inline.to_vec();
+    }
+    if inline.is_empty() {
+        return origin.to_vec();
+    }
+    // Start with inline, then override with origin
+    let mut merged: Vec<(String, String)> = inline.to_vec();
+    for (ok, ov) in origin {
+        let lower_ok = ok.to_lowercase();
+        if let Some(pos) = merged.iter().position(|(k, _)| k.to_lowercase() == lower_ok) {
+            merged[pos] = (ok.clone(), ov.clone());
+        } else {
+            merged.push((ok.clone(), ov.clone()));
+        }
+    }
+    merged
 }
 
 /// Part of a tree of imports.
@@ -445,12 +577,17 @@ fn traverse_accumulate<'cx>(
             });
             match kind {
                 ExprKind::Import(import) => {
-                    // TODO: evaluate import headers
+                    // Extract the resolved headers Hir before erasing it
+                    let headers_hir = match &import.location {
+                        ImportTarget::Remote(url) => url.headers.clone(),
+                        _ => None,
+                    };
                     let import = import.map_ref(|_| ());
                     let import_id = cx.push_import(
                         base_location.clone(),
                         import,
                         expr.span(),
+                        headers_hir,
                     );
                     nodes.push(ImportNode::Import(import_id));
                     HirKind::Import(import_id)
@@ -491,7 +628,7 @@ fn resolve_nodes<'cx>(
     Ok(())
 }
 
-fn resolve_with_env<'cx>(
+pub(crate) fn resolve_with_env<'cx>(
     env: &mut ImportEnv<'cx>,
     parsed: Parsed,
 ) -> Result<Resolved<'cx>, Error> {
@@ -525,6 +662,26 @@ pub fn resolve_with_fetcher<'cx>(
     fetcher: Box<dyn ImportFetcher>,
 ) -> Result<Resolved<'cx>, Error> {
     parsed.resolve_with_env(&mut ImportEnv::new(cx, fetcher))
+}
+
+/// Resolve using a custom fetcher and origin headers.
+pub fn resolve_with_fetcher_and_origin_headers<'cx>(
+    cx: Ctxt<'cx>,
+    parsed: Parsed,
+    fetcher: Box<dyn ImportFetcher>,
+    origin_headers: crate::semantics::OriginHeadersMap,
+) -> Result<Resolved<'cx>, Error> {
+    parsed.resolve_with_env(&mut ImportEnv::new_with_origin_headers(cx, fetcher, origin_headers))
+}
+
+/// Resolve using a custom fetcher and a raw DHALL_HEADERS string for lazy origin headers.
+pub fn resolve_with_fetcher_and_raw_origin_headers<'cx>(
+    cx: Ctxt<'cx>,
+    parsed: Parsed,
+    fetcher: Box<dyn ImportFetcher>,
+    raw_headers: String,
+) -> Result<Resolved<'cx>, Error> {
+    parsed.resolve_with_env(&mut ImportEnv::new_with_raw_origin_headers(cx, fetcher, raw_headers))
 }
 
 /// Resolve with extra names and a custom fetcher.

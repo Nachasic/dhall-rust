@@ -8,6 +8,7 @@
 //! actual HTTP requests — suitable for CI and pure Nix builds.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use dhall::error::{Error, ImportError};
 use dhall::semantics::{
@@ -18,10 +19,19 @@ use dhall::syntax::ImportMode;
 
 use crate::fetcher::DefaultFetcher;
 
+/// A mock HTTP response entry — either static or dynamic (based on request headers).
+#[derive(Clone)]
+pub enum MockResponseKind {
+    /// Static body text.
+    Static(String),
+    /// Dynamic: a function that receives request headers and returns a body.
+    Dynamic(Arc<dyn Fn(&[(String, String)]) -> String + Send + Sync>),
+}
+
 /// A mock HTTP response entry.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct MockResponse {
-    pub body: String,
+    pub kind: MockResponseKind,
     pub headers: ResponseHeaders,
 }
 
@@ -38,12 +48,32 @@ impl MockHttpFetcher {
         }
     }
 
-    /// Register a URL with a body and response headers.
+    /// Register a URL with a static body and response headers.
     pub fn with_url(mut self, url: &str, body: &str, headers: &[(&str, &str)]) -> Self {
         self.mock_urls.insert(
             url.to_string(),
             MockResponse {
-                body: body.to_string(),
+                kind: MockResponseKind::Static(body.to_string()),
+                headers: headers
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+            },
+        );
+        self
+    }
+
+    /// Register a URL with a dynamic response generator that receives request headers.
+    pub fn with_dynamic_url(
+        mut self,
+        url: &str,
+        response_fn: impl Fn(&[(String, String)]) -> String + Send + Sync + 'static,
+        headers: &[(&str, &str)],
+    ) -> Self {
+        self.mock_urls.insert(
+            url.to_string(),
+            MockResponse {
+                kind: MockResponseKind::Dynamic(Arc::new(response_fn)),
                 headers: headers
                     .iter()
                     .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -74,6 +104,7 @@ impl ImportFetcher for MockHttpFetcher {
         &self,
         location: &ImportLocation,
         mode: ImportMode,
+        request_headers: &[(String, String)],
     ) -> Result<ImportResponse, Error> {
         match location.kind() {
             #[cfg(not(target_arch = "wasm32"))]
@@ -81,11 +112,15 @@ impl ImportFetcher for MockHttpFetcher {
                 let url_str = url.as_str();
                 match self.mock_urls.get(url_str) {
                     Some(resp) => {
+                        let body = match &resp.kind {
+                            MockResponseKind::Static(s) => s.clone(),
+                            MockResponseKind::Dynamic(f) => f(request_headers),
+                        };
                         let content = match mode {
                             ImportMode::RawBytes => {
-                                ImportContent::Bytes(resp.body.as_bytes().to_vec())
+                                ImportContent::Bytes(body.as_bytes().to_vec())
                             }
-                            _ => ImportContent::Text(resp.body.clone()),
+                            _ => ImportContent::Text(body),
                         };
                         Ok(ImportResponse {
                             content,
@@ -96,7 +131,7 @@ impl ImportFetcher for MockHttpFetcher {
                 }
             }
             // For local files and env vars, delegate to DefaultFetcher
-            _ => DefaultFetcher.fetch(location, mode),
+            _ => DefaultFetcher.fetch(location, mode, request_headers),
         }
     }
 }

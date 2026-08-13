@@ -130,6 +130,52 @@ impl TestFile {
         Ok(self.resolve_with_fetcher(cx, fetcher)?.typecheck(cx)?.normalize(cx))
     }
 
+    /// Parse, resolve (with custom fetcher + origin headers), tck and normalize
+    #[allow(dead_code)]
+    pub fn normalize_with_fetcher_and_origin_headers<'cx>(
+        &self,
+        cx: Ctxt<'cx>,
+        fetcher: Box<dyn dhall::semantics::ImportFetcher>,
+        origin_headers: dhall::semantics::OriginHeadersMap,
+    ) -> Result<Normalized<'cx>> {
+        let parsed = self.parse()?;
+        let resolved = parsed.resolve_with_fetcher_and_origin_headers(cx, fetcher, origin_headers)?;
+        Ok(resolved.typecheck(cx)?.normalize(cx))
+    }
+
+    /// Parse and resolve with custom fetcher + origin headers
+    #[allow(dead_code)]
+    pub fn resolve_with_fetcher_and_origin_headers<'cx>(
+        &self,
+        cx: Ctxt<'cx>,
+        fetcher: Box<dyn dhall::semantics::ImportFetcher>,
+        origin_headers: dhall::semantics::OriginHeadersMap,
+    ) -> Result<Resolved<'cx>> {
+        let parsed = self.parse()?;
+        Ok(parsed.resolve_with_fetcher_and_origin_headers(cx, fetcher, origin_headers)?)
+    }
+
+    /// Parse and resolve with custom fetcher + raw DHALL_HEADERS string
+    pub fn resolve_with_fetcher_and_raw_origin_headers<'cx>(
+        &self,
+        cx: Ctxt<'cx>,
+        fetcher: Box<dyn dhall::semantics::ImportFetcher>,
+        raw_headers: String,
+    ) -> Result<Resolved<'cx>> {
+        let parsed = self.parse()?;
+        Ok(parsed.resolve_with_fetcher_and_raw_origin_headers(cx, fetcher, raw_headers)?)
+    }
+
+    /// Parse, resolve (with custom fetcher + raw origin headers), tck and normalize
+    pub fn normalize_with_fetcher_and_raw_origin_headers<'cx>(
+        &self,
+        cx: Ctxt<'cx>,
+        fetcher: Box<dyn dhall::semantics::ImportFetcher>,
+        raw_headers: String,
+    ) -> Result<Normalized<'cx>> {
+        Ok(self.resolve_with_fetcher_and_raw_origin_headers(cx, fetcher, raw_headers)?.typecheck(cx)?.normalize(cx))
+    }
+
     /// If UPDATE_TEST_FILES is `true`, we overwrite the output files with our own output.
     fn force_update() -> bool {
         UPDATE_TEST_FILES.load(Ordering::Acquire)
@@ -528,7 +574,9 @@ fn ignore_test(variant: SpecTestKind, path: &str) -> bool {
         // These don't typecheck but we always tck before normalizing.
         || path == "alpha-normalization/success/unit/FunctionNestedBindingXXFree"
         || path == "normalization/success/unit/Sort"
-        || path == "normalization/success/unit/WithOnOptionalNone";
+        || path == "normalization/success/unit/WithOnOptionalNone"
+        // ENV files are not tests — they provide environment configuration for other tests
+        || path.ends_with("ENV");
 
     // Fails because of Windows-specific shenanigans.
     let fails_on_windows = false
@@ -560,21 +608,6 @@ fn ignore_test(variant: SpecTestKind, path: &str) -> bool {
     let is_failing_for_now = false
         // TODO: fails because of caching issues.
         || path == "type-inference/success/prelude"
-        // TODO: import headers
-        || path == "import/success/customHeaders"
-        || path == "import/success/headerForwarding"
-        || path == "import/success/noHeaderForwarding"
-        || path == "import/failure/customHeadersUsingBoundVariable"
-        // TODO: origin-based header configuration not implemented
-        || path == "import/success/userHeaders"
-        || path == "import/success/userHeadersOverride"
-        // TODO: origin-based header configuration not implemented (v22 tests)
-        || path == "import/success/originHeaders"
-        || path == "import/success/originHeadersImport"
-        || path == "import/success/originHeadersImportFromEnv"
-        || path == "import/success/originHeadersOverride"
-        || path == "import/failure/originHeadersFromRemote"
-        || path == "import/failure/originHeadersFromRemoteENV"
         // TODO: hash-based cache retrieval
         || path == "import/success/unit/DontCacheIfHash"
         // TODO: test harness divergence - import tests should compare resolved (not normalized)
@@ -670,6 +703,35 @@ fn run_test(test: &SpecTest) -> Result<()> {
                 let expr_path = expr.path().to_string_lossy().to_string();
                 let normalized = if expr_path.contains("cors/") {
                     expr.normalize_with_fetcher(cx, Box::new(make_cors_mock_fetcher()))?
+                } else if is_header_test(&expr_path) {
+                    // Load ENV file if present
+                    let env_file_path = expr_path.replace("A.dhall", "ENV");
+                    let env_dhall_path = format!("{}.dhall", env_file_path);
+                    let env_full_path = PathBuf::from(&env_dhall_path);
+                    let raw_headers = if env_full_path.is_file() {
+                        let env_content = read_to_string(&env_full_path).unwrap_or_default();
+                        let env_vars = parse_env_tomap(&env_content);
+                        // Set environment variables for this test
+                        for (k, v) in &env_vars {
+                            if k != "DHALL_HEADERS" {
+                                env::set_var(k, v);
+                            }
+                        }
+                        env_vars.get("DHALL_HEADERS").cloned()
+                    } else {
+                        None
+                    };
+                    match raw_headers {
+                        Some(dh) => expr.normalize_with_fetcher_and_raw_origin_headers(
+                            cx,
+                            Box::new(make_headers_mock_fetcher()),
+                            dh,
+                        )?,
+                        None => expr.normalize_with_fetcher(
+                            cx,
+                            Box::new(make_headers_mock_fetcher()),
+                        )?,
+                    }
                 } else {
                     expr.normalize(cx)?
                 };
@@ -679,6 +741,34 @@ fn run_test(test: &SpecTest) -> Result<()> {
                 let expr_path = expr.path().to_string_lossy().to_string();
                 let err = if expr_path.contains("cors/") {
                     unwrap_err(expr.resolve_with_fetcher(cx, Box::new(make_cors_mock_fetcher())))?
+                } else if is_header_test(&expr_path) {
+                    // Load ENV file if present
+                    let env_file_path = expr_path.replace(".dhall", "ENV");
+                    let env_dhall_path = format!("{}.dhall", env_file_path);
+                    let env_full_path = PathBuf::from(&env_dhall_path);
+                    let raw_headers = if env_full_path.is_file() {
+                        let env_content = read_to_string(&env_full_path).unwrap_or_default();
+                        let env_vars = parse_env_tomap(&env_content);
+                        for (k, v) in &env_vars {
+                            if k != "DHALL_HEADERS" {
+                                env::set_var(k, v);
+                            }
+                        }
+                        env_vars.get("DHALL_HEADERS").cloned()
+                    } else {
+                        None
+                    };
+                    match raw_headers {
+                        Some(dh) => unwrap_err(expr.resolve_with_fetcher_and_raw_origin_headers(
+                            cx,
+                            Box::new(make_headers_mock_fetcher()),
+                            dh,
+                        ))?,
+                        None => unwrap_err(expr.resolve_with_fetcher(
+                            cx,
+                            Box::new(make_headers_mock_fetcher()),
+                        ))?,
+                    }
                 } else {
                     unwrap_err(expr.resolve(cx))?
                 };
@@ -836,6 +926,125 @@ fn make_cors_mock_fetcher() -> dhall_engine::MockHttpFetcher {
             "42",
             &[("access-control-allow-origin", "")],
         )
+}
+
+/// Build a `MockHttpFetcher` pre-loaded with the URLs needed by the import header spec tests.
+/// The mock echoes back request headers for httpbin-like URLs and serves content for
+/// test.dhall-lang.org URLs that require authentication headers.
+fn make_headers_mock_fetcher() -> dhall_engine::MockHttpFetcher {
+    let cors_all = &[("access-control-allow-origin", "*")];
+
+    dhall_engine::MockHttpFetcher::new()
+        // httpbin.org/user-agent: echo back the User-Agent header as JSON
+        .with_dynamic_url(
+            "https://httpbin.org/user-agent",
+            |request_headers: &[(String, String)]| {
+                let ua = request_headers
+                    .iter()
+                    .find(|(k, _)| k.to_lowercase() == "user-agent")
+                    .map(|(_, v)| v.as_str())
+                    .unwrap_or("");
+                format!("{{\n  \"user-agent\": \"{}\"\n}}\n", ua)
+            },
+            cors_all,
+        )
+        // httpbin.org/headers: echo back ALL custom headers as JSON
+        .with_dynamic_url(
+            "https://httpbin.org/headers",
+            |request_headers: &[(String, String)]| {
+                let entries: Vec<String> = request_headers
+                    .iter()
+                    .map(|(k, v)| format!("    \"{}\": \"{}\"", k, v))
+                    .collect();
+                format!("{{\n  \"headers\": {{\n{}\n  }}\n}}\n", entries.join(",\n"))
+            },
+            cors_all,
+        )
+        // test.dhall-lang.org/foo: returns ./bar (for headerForwarding test)
+        .with_url(
+            "https://test.dhall-lang.org/foo",
+            "./bar",
+            cors_all,
+        )
+        // test.dhall-lang.org/bar: returns True (for headerForwarding test)
+        .with_url(
+            "https://test.dhall-lang.org/bar",
+            "True",
+            cors_all,
+        )
+        // For noHeaderForwarding: GitHub URL that contains the customHeadersA.dhall content
+        .with_url(
+            "https://raw.githubusercontent.com/dhall-lang/dhall-lang/master/tests/import/success/customHeadersA.dhall",
+            "https://httpbin.org/user-agent\n  using [ { mapKey = \"User-Agent\", mapValue = \"Dhall\" } ]\n  as Text",
+            cors_all,
+        )
+}
+
+/// Parse a Dhall `toMap { KEY = VALUE }` expression to extract environment variable pairs.
+/// The values are themselves Dhall text literals.
+fn parse_env_tomap(content: &str) -> std::collections::HashMap<String, String> {
+    let mut result = std::collections::HashMap::new();
+    // Use dhall to parse and evaluate
+    Ctxt::with_new(|cx| {
+        let parsed = match Parsed::parse_str(content) {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+        let resolved = match parsed.resolve_with_fetcher(cx, Box::new(dhall_engine::DefaultFetcher)) {
+            Ok(r) => r,
+            Err(_) => return,
+        };
+        let typed = match resolved.typecheck(cx) {
+            Ok(t) => t,
+            Err(_) => return,
+        };
+        let normalized = typed.normalize(cx);
+        let expr = normalized.to_expr(cx);
+        // The result should be a list of { mapKey = "...", mapValue = "..." }
+        extract_env_vars_from_expr(&expr, &mut result);
+    });
+    result
+}
+
+/// Extract a plain text value from a TextLit expression (no interpolations).
+fn text_lit_to_string(expr: &dhall::syntax::Expr) -> Option<String> {
+    use dhall::syntax::ExprKind;
+    match expr.kind() {
+        ExprKind::TextLit(t) if t.tail().is_empty() => Some(t.head().to_string()),
+        _ => None,
+    }
+}
+
+/// Extract env vars from a normalized Dhall expression representing `toMap { ... }`.
+fn extract_env_vars_from_expr(expr: &dhall::syntax::Expr, result: &mut std::collections::HashMap<String, String>) {
+    use dhall::syntax::{ExprKind, Label};
+    let map_key: Label = "mapKey".into();
+    let map_value: Label = "mapValue".into();
+    match expr.kind() {
+        ExprKind::NEListLit(items) => {
+            for item in items {
+                if let ExprKind::RecordLit(fields) = item.kind() {
+                    let key = fields.get(&map_key)
+                        .and_then(|e| text_lit_to_string(e));
+                    let value = fields.get(&map_value)
+                        .and_then(|e| text_lit_to_string(e));
+                    if let (Some(k), Some(v)) = (key, value) {
+                        result.insert(k, v);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Detect if a test path is a header test that needs mock HTTP support.
+fn is_header_test(path: &str) -> bool {
+    path.contains("customHeaders")
+        || path.contains("headerForwarding")
+        || path.contains("noHeaderForwarding")
+        || path.contains("originHeaders")
+        || path.contains("userHeaders")
 }
 
 fn main() {

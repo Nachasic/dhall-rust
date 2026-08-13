@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use crate::error::{Error, ImportError};
 #[cfg(all(not(target_arch = "wasm32"), feature = "std"))]
 use crate::semantics::Cache;
-use crate::semantics::{check_hash, AlphaVar, ImportLocation, ImportLocationKind, VarEnv};
+use crate::semantics::{check_hash, AlphaVar, ImportLocation, ImportLocationKind, Nir, NirKind, VarEnv};
 use crate::syntax::{Hash, ImportMode, Label, V};
 use crate::{Ctxt, ImportId, ImportResultId, Typed};
 
@@ -59,7 +59,14 @@ pub trait ImportFetcher {
     ) -> Result<ImportLocation, Error>;
 
     /// Fetch content for a resolved location.
-    fn fetch(&self, location: &ImportLocation, mode: ImportMode) -> Result<ImportResponse, Error>;
+    /// `request_headers` contains custom HTTP headers (from `using` clause,
+    /// origin headers, or forwarded headers) to send with the request.
+    fn fetch(
+        &self,
+        location: &ImportLocation,
+        mode: ImportMode,
+        request_headers: &[(String, String)],
+    ) -> Result<ImportResponse, Error>;
 }
 
 /// A fetcher that rejects all imports. Used by `skip_resolve`.
@@ -77,7 +84,7 @@ impl ImportFetcher for NoImports {
             Err(ImportError::Missing.into())
         }
     }
-    fn fetch(&self, _location: &ImportLocation, _mode: ImportMode) -> Result<ImportResponse, Error> {
+    fn fetch(&self, _location: &ImportLocation, _mode: ImportMode, _request_headers: &[(String, String)]) -> Result<ImportResponse, Error> {
         Err(ImportError::Missing.into())
     }
 }
@@ -90,6 +97,88 @@ pub struct NameEnv {
 
 pub type CyclesStack = Vec<ImportLocation>;
 
+/// Extract origin headers from a normalized Nir.
+/// Expects: `List { mapKey : Text, mapValue : List { mapKey : Text, mapValue : Text } }`
+fn extract_origin_headers_from_nir<'cx>(nir: &Nir<'cx>) -> Result<OriginHeadersMap, Error> {
+    let mut result = OriginHeadersMap::default();
+    match nir.kind() {
+        NirKind::EmptyListLit(_) => return Ok(result),
+        NirKind::NEListLit(items) => {
+            for item in items {
+                match item.kind() {
+                    NirKind::RecordLit(fields) => {
+                        let origin = fields.get("mapKey")
+                            .and_then(|v| match v.kind() {
+                                NirKind::TextLit(t) => t.as_text(),
+                                _ => None,
+                            })
+                            .ok_or_else(|| Error::from(ImportError::Missing))?;
+                        let value_nir = fields.get("mapValue")
+                            .ok_or_else(|| Error::from(ImportError::Missing))?;
+                        let mut headers = Vec::new();
+                        match value_nir.kind() {
+                            NirKind::NEListLit(header_items) => {
+                                for header_item in header_items {
+                                    match header_item.kind() {
+                                        NirKind::RecordLit(hfields) => {
+                                            let k = hfields.get("mapKey")
+                                                .and_then(|v| match v.kind() {
+                                                    NirKind::TextLit(t) => t.as_text(),
+                                                    _ => None,
+                                                })
+                                                .ok_or_else(|| Error::from(ImportError::Missing))?;
+                                            let v = hfields.get("mapValue")
+                                                .and_then(|v| match v.kind() {
+                                                    NirKind::TextLit(t) => t.as_text(),
+                                                    _ => None,
+                                                })
+                                                .ok_or_else(|| Error::from(ImportError::Missing))?;
+                                            headers.push((k, v));
+                                        }
+                                        _ => return Err(ImportError::Missing.into()),
+                                    }
+                                }
+                            }
+                            NirKind::EmptyListLit(_) => {}
+                            _ => return Err(ImportError::Missing.into()),
+                        }
+                        result.insert(origin, headers);
+                    }
+                    _ => return Err(ImportError::Missing.into()),
+                }
+            }
+        }
+        _ => return Err(ImportError::Missing.into()),
+    }
+    Ok(result)
+}
+
+/// Tracks the parent import's request headers for header forwarding.
+#[derive(Debug, Clone)]
+pub struct ParentHeaders {
+    /// The location of the parent import.
+    pub location: ImportLocation,
+    /// The request headers that were used to fetch the parent.
+    pub headers: Vec<(String, String)>,
+}
+
+/// Origin-based headers configuration.
+/// Maps `host:port` to a list of headers to apply to requests to that origin.
+pub type OriginHeadersMap = HashMap<String, Vec<(String, String)>>;
+
+/// How origin headers are provided to the resolver.
+#[derive(Clone, Default)]
+pub enum OriginHeadersSource {
+    /// No origin headers.
+    #[default]
+    None,
+    /// Pre-parsed origin headers map.
+    Parsed(OriginHeadersMap),
+    /// Raw DHALL_HEADERS expression string that needs to be evaluated lazily.
+    /// The String is the Dhall expression text.
+    Raw(String),
+}
+
 /// Environment for resolving imports
 pub struct ImportEnv<'cx> {
     cx: Ctxt<'cx>,
@@ -98,6 +187,14 @@ pub struct ImportEnv<'cx> {
     mem_cache: HashMap<ImportLocation, ImportResultId<'cx>>,
     stack: CyclesStack,
     fetcher: Box<dyn ImportFetcher>,
+    /// Parent import's headers for header forwarding (same-origin only).
+    parent_headers: Option<ParentHeaders>,
+    /// Origin-based headers (pre-parsed or lazy).
+    origin_headers: OriginHeadersMap,
+    /// Raw DHALL_HEADERS string for lazy evaluation (set once, evaluated once).
+    raw_origin_headers: Option<String>,
+    /// Whether we've already attempted to evaluate raw origin headers.
+    origin_headers_evaluated: bool,
 }
 
 impl NameEnv {
@@ -153,6 +250,50 @@ impl<'cx> ImportEnv<'cx> {
             mem_cache: Default::default(),
             stack: Default::default(),
             fetcher,
+            parent_headers: None,
+            origin_headers: Default::default(),
+            raw_origin_headers: None,
+            origin_headers_evaluated: false,
+        }
+    }
+
+    /// Create a new ImportEnv with origin headers pre-loaded.
+    pub fn new_with_origin_headers(
+        cx: Ctxt<'cx>,
+        fetcher: Box<dyn ImportFetcher>,
+        origin_headers: OriginHeadersMap,
+    ) -> Self {
+        ImportEnv {
+            cx,
+            #[cfg(all(not(target_arch = "wasm32"), feature = "std"))]
+            disk_cache: Cache::new().ok(),
+            mem_cache: Default::default(),
+            stack: Default::default(),
+            fetcher,
+            parent_headers: None,
+            origin_headers,
+            raw_origin_headers: None,
+            origin_headers_evaluated: true, // already parsed
+        }
+    }
+
+    /// Create a new ImportEnv with a raw DHALL_HEADERS string for lazy evaluation.
+    pub fn new_with_raw_origin_headers(
+        cx: Ctxt<'cx>,
+        fetcher: Box<dyn ImportFetcher>,
+        raw_headers: String,
+    ) -> Self {
+        ImportEnv {
+            cx,
+            #[cfg(all(not(target_arch = "wasm32"), feature = "std"))]
+            disk_cache: Cache::new().ok(),
+            mem_cache: Default::default(),
+            stack: Default::default(),
+            fetcher,
+            parent_headers: None,
+            origin_headers: Default::default(),
+            raw_origin_headers: Some(raw_headers),
+            origin_headers_evaluated: false,
         }
     }
 
@@ -162,6 +303,80 @@ impl<'cx> ImportEnv<'cx> {
 
     pub fn cx(&self) -> Ctxt<'cx> {
         self.cx
+    }
+
+    /// Get origin headers for a location (by matching host:port).
+    pub fn get_origin_headers(&self, location: &ImportLocation) -> Vec<(String, String)> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let ImportLocationKind::Remote(url) = location.kind() {
+            let host = url.host_str().unwrap_or("");
+            let port = url.port_or_known_default().unwrap_or(443);
+            let key = alloc::format!("{}:{}", host, port);
+            if let Some(headers) = self.origin_headers.get(&key) {
+                return headers.clone();
+            }
+            // Also check for forwarded headers from parent (same-origin)
+            if let Some(ref parent) = self.parent_headers {
+                if let ImportLocationKind::Remote(parent_url) = parent.location.kind() {
+                    if url.origin() == parent_url.origin() {
+                        return parent.headers.clone();
+                    }
+                }
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = location;
+        Vec::new()
+    }
+
+    /// Evaluate the raw DHALL_HEADERS string (if set) and populate origin_headers.
+    /// Returns Err if the expression contains remote imports or otherwise fails to evaluate.
+    /// This must be called before the first import fetch.
+    pub fn evaluate_raw_origin_headers(&mut self) -> Result<(), Error> {
+        if self.origin_headers_evaluated {
+            return Ok(());
+        }
+        self.origin_headers_evaluated = true;
+
+        let raw = match self.raw_origin_headers.take() {
+            Some(s) => s,
+            None => return Ok(()),
+        };
+
+        // Parse the DHALL_HEADERS expression
+        let expr = crate::syntax::parse_expr(&raw)?;
+        let base_location = ImportLocation::dhall_code_of_unknown_origin();
+        let parsed = crate::Parsed(expr, base_location);
+
+        // Resolve — this will fail if it contains remote imports (because
+        // remote→env is blocked by the sanity check, and evaluating env:DHALL_HEADERS
+        // within env:DHALL_HEADERS creates a cycle)
+        let resolved = super::resolve_with_env(self, parsed)?;
+
+        // Typecheck and normalize
+        let cx = self.cx;
+        let typed = resolved.typecheck(cx)?;
+        let normalized = typed.normalize(cx);
+        let nir = normalized.as_nir();
+
+        // Extract the origin headers map
+        self.origin_headers = extract_origin_headers_from_nir(nir)?;
+        Ok(())
+    }
+
+    /// Set parent headers for header forwarding.
+    pub fn set_parent_headers(&mut self, location: ImportLocation, headers: Vec<(String, String)>) {
+        self.parent_headers = Some(ParentHeaders { location, headers });
+    }
+
+    /// Take (remove) parent headers, returning the old value.
+    pub fn take_parent_headers(&mut self) -> Option<ParentHeaders> {
+        self.parent_headers.take()
+    }
+
+    /// Restore previously saved parent headers.
+    pub fn restore_parent_headers(&mut self, headers: Option<ParentHeaders>) {
+        self.parent_headers = headers;
     }
 
     pub fn get_from_mem_cache(
