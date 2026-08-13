@@ -59,6 +59,14 @@ pub enum NumKind {
     Integer(Integer),
     ///  `3.24`
     Double(Double),
+    /// Date literal: `2020-01-01` stores (year, month, day)
+    DateLit(u16, u8, u8),
+    /// Time literal: `12:30:00.5` stores (hours, minutes, mantissa, exponent)
+    /// where seconds = mantissa * 10^(-exponent)
+    /// The CBOR encoding is Tag4([-(exponent as i64), mantissa])
+    TimeLit(u8, u8, u64, u32),
+    /// TimeZone literal: `+08:00` stores (is_positive, hours, minutes)
+    TimeZoneLit(bool, u8, u8),
 }
 
 /// Syntax tree for expressions

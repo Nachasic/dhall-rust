@@ -49,6 +49,9 @@ pub enum Builtin {
     ListReverse,
     TextShow,
     TextReplace,
+    Date,
+    Time,
+    TimeZone,
 }
 
 impl Builtin {
@@ -85,6 +88,9 @@ impl Builtin {
             "List/reverse" => Some(ListReverse),
             "Text/show" => Some(TextShow),
             "Text/replace" => Some(TextReplace),
+            "Date" => Some(Date),
+            "Time" => Some(Time),
+            "TimeZone" => Some(TimeZone),
             _ => None,
         }
     }
@@ -185,7 +191,7 @@ macro_rules! make_type {
 pub fn type_of_builtin<'cx>(cx: Ctxt<'cx>, b: Builtin) -> Hir<'cx> {
     use Builtin::*;
     let expr = match b {
-        Bool | Natural | Integer | Double | Text => make_type!(Type),
+        Bool | Natural | Integer | Double | Text | Date | Time | TimeZone => make_type!(Type),
         List | Optional => make_type!(
             Type -> Type
         ),
@@ -630,6 +636,9 @@ impl core::fmt::Display for Builtin {
             ListReverse => "List/reverse",
             TextShow => "Text/show",
             TextReplace => "Text/replace",
+            Date => "Date",
+            Time => "Time",
+            TimeZone => "TimeZone",
         })
     }
 }

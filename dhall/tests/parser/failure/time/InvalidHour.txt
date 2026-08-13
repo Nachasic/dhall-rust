@@ -1,0 +1,6 @@
+ --> 2:3
+  |
+2 | 24:00:00
+  |   ^---
+  |
+  = type annotation requires whitespace after `:` (e.g. `x : T` not `x :T`)

@@ -1,0 +1,6 @@
+ --> 2:1
+  |
+2 | 00:00:60
+  | ^---
+  |
+  = natural literals cannot have leading zeros (use `0x` prefix for hexadecimal)

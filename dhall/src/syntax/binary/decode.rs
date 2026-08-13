@@ -35,6 +35,8 @@ pub enum Value {
     Array(Vec<Value>),
     Object(BTreeMap<String, Value>),
     Bytes(Vec<u8>),
+    /// CBOR Tag 4 decimal fraction: [exponent, mantissa]
+    Tag4(i64, i64),
 }
 
 impl<'b> minicbor::Decode<'b, ()> for Value {
@@ -90,6 +92,26 @@ impl<'b> minicbor::Decode<'b, ()> for Value {
                 match d.tag()? {
                     // That's the cbor self-description tag.
                     Tag::Unassigned(55799) => Value::decode(d, ctx)?,
+                    // CBOR Tag 4: decimal fraction [exponent, mantissa]
+                    Tag::Decimal => {
+                        let len = d.array()?;
+                        if len != Some(2) {
+                            throw!("Tag 4 must contain array of length 2");
+                        }
+                        let e = Value::decode(d, ctx)?;
+                        let m = Value::decode(d, ctx)?;
+                        let e_val = match e {
+                            Value::I64(v) => v,
+                            Value::U64(v) => v as i64,
+                            _ => throw!("Tag 4 exponent must be integer"),
+                        };
+                        let m_val = match m {
+                            Value::I64(v) => v,
+                            Value::U64(v) => v as i64,
+                            _ => throw!("Tag 4 mantissa must be integer"),
+                        };
+                        Value::Tag4(e_val, m_val)
+                    }
                     tag => {
                         throw!("Unknown cbor tag: {tag:?}")
                     }
@@ -539,6 +561,34 @@ fn cbor_value_to_dhall(data: &Value) -> Result<DecodedExpr, DecodeError> {
                     }
                 };
                 Op(With(x, labels, y))
+            }
+            // Date literal: [30, YYYY, MM, DD]
+            [U64(30), year, month, day] => {
+                let y = match year { U64(v) => *v as u16, I64(v) => *v as u16, _ => return Err(DecodeError::WrongFormatError("date year".to_owned())) };
+                let m = match month { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("date month".to_owned())) };
+                let d = match day { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("date day".to_owned())) };
+                ExprKind::Num(NumKind::DateLit(y, m, d))
+            }
+            // Time literal: [31, hh, mm, Tag4(e, m)]
+            [U64(31), hours, minutes, seconds] => {
+                let h = match hours { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("time hours".to_owned())) };
+                let min = match minutes { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("time minutes".to_owned())) };
+                let (mantissa, exponent) = match seconds {
+                    Tag4(e, m) => {
+                        let exp = (-e) as u32;
+                        let mant = *m as u64;
+                        (mant, exp)
+                    }
+                    _ => return Err(DecodeError::WrongFormatError("time seconds must be Tag4".to_owned())),
+                };
+                ExprKind::Num(NumKind::TimeLit(h, min, mantissa, exponent))
+            }
+            // TimeZone literal: [32, sign, HH, MM]
+            [U64(32), sign, hours, minutes] => {
+                let positive = match sign { Bool(b) => *b, _ => return Err(DecodeError::WrongFormatError("timezone sign".to_owned())) };
+                let h = match hours { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("timezone hours".to_owned())) };
+                let m = match minutes { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("timezone minutes".to_owned())) };
+                ExprKind::Num(NumKind::TimeZoneLit(positive, h, m))
             }
             _ => {
                 return Err(DecodeError::WrongFormatError(format!(

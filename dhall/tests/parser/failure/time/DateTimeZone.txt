@@ -1,0 +1,6 @@
+ --> 2:11
+  |
+2 | 2011-04-01+02:00
+  |           ^---
+  |
+  = the `+` operator requires whitespace on both sides (e.g. `x + y`)

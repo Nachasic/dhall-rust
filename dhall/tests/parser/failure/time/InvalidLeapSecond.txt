@@ -1,0 +1,6 @@
+ --> 3:12
+  |
+3 | 2016-12-31T23:59:60
+  |            ^---
+  |
+  = expected seconds must be between 00 and 59

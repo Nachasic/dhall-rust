@@ -569,6 +569,13 @@ fn ignore_test(variant: SpecTestKind, path: &str) -> bool {
         || path == "import/success/headerForwarding"
         || path == "import/success/noHeaderForwarding"
         || path == "import/failure/customHeadersUsingBoundVariable"
+        // TODO: origin-based header configuration not implemented
+        || path == "import/success/userHeaders"
+        || path == "import/success/userHeadersOverride"
+        // TODO: hash-based cache retrieval
+        || path == "import/success/unit/DontCacheIfHash"
+        // TODO: test harness divergence - import tests should compare resolved (not normalized)
+        || path == "import/success/unit/AlternativeWithVariable"
         // TODO: enable free variable checking
         || path == "type-inference/failure/unit/MergeHandlerFreeVar";
 

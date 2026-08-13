@@ -308,6 +308,22 @@ impl Display for NumKind {
             }
             Integer(a) => a.fmt(f)?,
             Double(a) => a.fmt(f)?,
+            DateLit(y, m, d) => write!(f, "{:04}-{:02}-{:02}", y, m, d)?,
+            TimeLit(h, m, mantissa, exponent) => {
+                // Reconstruct seconds from mantissa * 10^(-exponent)
+                if *exponent == 0 {
+                    write!(f, "{:02}:{:02}:{:02}", h, m, mantissa)?;
+                } else {
+                    // Integer part and fractional part
+                    let divisor = 10u64.pow(*exponent);
+                    let int_part = mantissa / divisor;
+                    let frac_part = mantissa % divisor;
+                    write!(f, "{:02}:{:02}:{:02}.{:0>width$}", h, m, int_part, frac_part, width = *exponent as usize)?;
+                }
+            }
+            TimeZoneLit(positive, h, m) => {
+                write!(f, "{}{:02}:{:02}", if *positive { '+' } else { '-' }, h, m)?;
+            }
         }
         Ok(())
     }

@@ -1,0 +1,6 @@
+ --> 2:5
+  |
+2 | 2000-13-01
+  |     ^---
+  |
+  = unexpected input; expected operator, end of input, or whitespace-separated expression

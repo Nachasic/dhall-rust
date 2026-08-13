@@ -128,6 +128,32 @@ impl minicbor::Encode<()> for Expr {
             Num(Natural(n)) => (15u64, n).encode(enc, ctx)?,
             Num(Integer(n)) => (16u64, n).encode(enc, ctx)?,
             Num(Double(n)) => n.encode(enc, ctx)?,
+            Num(DateLit(y, m, d)) => {
+                enc.array(4)?;
+                30u64.encode(enc, ctx)?;
+                (*y as u64).encode(enc, ctx)?;
+                (*m as u64).encode(enc, ctx)?;
+                (*d as u64).encode(enc, ctx)?;
+            }
+            Num(TimeLit(h, m, mantissa, exponent)) => {
+                enc.array(4)?;
+                31u64.encode(enc, ctx)?;
+                (*h as u64).encode(enc, ctx)?;
+                (*m as u64).encode(enc, ctx)?;
+                // Encode seconds as CBOR Tag 4 (decimal fraction): [e, m]
+                enc.tag(minicbor::data::Tag::Decimal)?;
+                enc.array(2)?;
+                let e = -(*exponent as i64);
+                e.encode(enc, ctx)?;
+                (*mantissa as i64).encode(enc, ctx)?;
+            }
+            Num(TimeZoneLit(positive, h, m)) => {
+                enc.array(4)?;
+                32u64.encode(enc, ctx)?;
+                positive.encode(enc, ctx)?;
+                (*h as u64).encode(enc, ctx)?;
+                (*m as u64).encode(enc, ctx)?;
+            }
             Op(BoolIf(x, y, z)) => (14u64, x, y, z).encode(enc, ctx)?,
             Var(V(l, n)) if l.as_ref() == "_" => {
                 (*n as u64).encode(enc, ctx)?

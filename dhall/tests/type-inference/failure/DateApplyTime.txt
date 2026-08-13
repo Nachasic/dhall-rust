@@ -1,0 +1,7 @@
+Type error: error: expected function, found `Date`
+ --> <current file>:1:1
+  |
+...
+3 | 2020-01-01 12:00:00
+  | ^^^^^^^^^^ function application requires a function
+  |

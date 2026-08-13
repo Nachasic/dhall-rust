@@ -1,3 +1,4 @@
+use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -11,7 +12,7 @@ use nom::{branch::alt, bytes::complete::{tag, take_while1},
 use super::input::Input;
 use super::helpers::*;
 use super::expression::expression;
-use crate::syntax::{Expr, InterpolatedText, InterpolatedTextContents, NaiveDouble};
+use crate::syntax::{Expr, ExprKind, InterpolatedText, InterpolatedTextContents, Label, NaiveDouble, NumKind, Span};
 
 pub(super) fn natural_literal(input: Input<'_>) -> ParseResult<'_, u64> {
     alt((
@@ -249,3 +250,177 @@ pub(super) fn single_quote_literal(input: Input<'_>) -> ParseResult<'_, Interpol
     Ok((rest, result))
 }
 
+
+/// Parse exactly n ASCII digits and return as a string slice.
+fn n_digits(n: usize, input: Input<'_>) -> ParseResult<'_, &str> {
+    let frag = input.fragment;
+    let bytes = frag.as_bytes();
+    if bytes.len() < n || !bytes[..n].iter().all(|b| b.is_ascii_digit()) {
+        return Err(tag_err(input));
+    }
+    // Safe because ASCII digits are always single-byte UTF-8
+    Ok((Input { fragment: &frag[n..], ..input }, &frag[..n]))
+}
+
+/// Parse a full-date: YYYY-MM-DD with validation
+fn full_date(input: Input<'_>) -> ParseResult<'_, (u16, u8, u8)> {
+    let (rest, year_s) = n_digits(4, input)?;
+    let (rest, _) = char('-')(rest)?;
+    let (rest, month_s) = n_digits(2, rest)?;
+    let (rest, _) = char('-')(rest)?;
+    let (rest, day_s) = n_digits(2, rest)?;
+    let year: u16 = year_s.parse().map_err(|_| tag_err(input))?;
+    let month: u8 = month_s.parse().map_err(|_| tag_err(input))?;
+    let day: u8 = day_s.parse().map_err(|_| tag_err(input))?;
+    // Validate ranges
+    if month < 1 || month > 12 {
+        return Err(nom::Err::Failure(nom::error::VerboseError {
+            errors: alloc::vec![(input, nom::error::VerboseErrorKind::Context("month must be between 01 and 12"))],
+        }));
+    }
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            // Leap year check
+            if (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0) { 29 } else { 28 }
+        }
+        _ => unreachable!(),
+    };
+    if day < 1 || day > max_day {
+        return Err(nom::Err::Failure(nom::error::VerboseError {
+            errors: alloc::vec![(input, nom::error::VerboseErrorKind::Context("invalid day of month"))],
+        }));
+    }
+    Ok((rest, (year, month, day)))
+}
+
+/// Parse a partial-time: HH:MM:SS[.fractional]
+/// Returns (hours, minutes, mantissa, exponent)
+fn partial_time(input: Input<'_>) -> ParseResult<'_, (u8, u8, u64, u32)> {
+    let (rest, hour_s) = n_digits(2, input)?;
+    let (rest, _) = char(':')(rest)?;
+    let (rest, min_s) = n_digits(2, rest)?;
+    let (rest, _) = char(':')(rest)?;
+    let (rest, sec_s) = n_digits(2, rest)?;
+    let hours: u8 = hour_s.parse().map_err(|_| tag_err(input))?;
+    let minutes: u8 = min_s.parse().map_err(|_| tag_err(input))?;
+    let seconds: u64 = sec_s.parse().map_err(|_| tag_err(input))?;
+    // Validate ranges
+    if hours > 23 {
+        return Err(nom::Err::Failure(nom::error::VerboseError {
+            errors: alloc::vec![(input, nom::error::VerboseErrorKind::Context("hours must be between 00 and 23"))],
+        }));
+    }
+    if minutes > 59 {
+        return Err(nom::Err::Failure(nom::error::VerboseError {
+            errors: alloc::vec![(input, nom::error::VerboseErrorKind::Context("minutes must be between 00 and 59"))],
+        }));
+    }
+    if seconds > 59 {
+        return Err(nom::Err::Failure(nom::error::VerboseError {
+            errors: alloc::vec![(input, nom::error::VerboseErrorKind::Context("seconds must be between 00 and 59"))],
+        }));
+    }
+
+    // Optional fractional part
+    if rest.fragment.starts_with('.') {
+        let rest2 = Input { fragment: &rest.fragment[1..], ..rest };
+        let (rest3, frac_s) = take_while1(|c: char| c.is_ascii_digit())(rest2)?;
+        let exponent = frac_s.fragment.len() as u32;
+        let frac_val: u64 = frac_s.fragment.parse().map_err(|_| tag_err(input))?;
+        let mantissa = seconds * 10u64.pow(exponent) + frac_val;
+        Ok((rest3, (hours, minutes, mantissa, exponent)))
+    } else {
+        Ok((rest, (hours, minutes, seconds, 0)))
+    }
+}
+
+/// Parse a time-numoffset: +HH:MM or -HH:MM
+fn time_numoffset(input: Input<'_>) -> ParseResult<'_, (bool, u8, u8)> {
+    let (rest, sign) = one_of("+-")(input)?;
+    let (rest, hour_s) = n_digits(2, rest)?;
+    let (rest, _) = char(':')(rest)?;
+    let (rest, min_s) = n_digits(2, rest)?;
+    let positive = sign == '+';
+    let hours: u8 = hour_s.parse().map_err(|_| tag_err(input))?;
+    let minutes: u8 = min_s.parse().map_err(|_| tag_err(input))?;
+    Ok((rest, (positive, hours, minutes)))
+}
+
+/// Parse a time-offset: Z or +HH:MM or -HH:MM
+/// Z desugars to +00:00
+fn time_offset(input: Input<'_>) -> ParseResult<'_, (bool, u8, u8)> {
+    if input.fragment.starts_with('Z') {
+        let rest = Input { fragment: &input.fragment[1..], ..input };
+        Ok((rest, (true, 0, 0)))
+    } else {
+        time_numoffset(input)
+    }
+}
+
+/// Parse a temporal literal according to the Dhall ABNF.
+/// Must be called BEFORE numeric literal parsers since temporal literals start with digits or +/-.
+/// Returns an ExprKind (either a Num literal or a RecordLit for compound temporals).
+pub(super) fn temporal_literal(input: Input<'_>) -> ParseResult<'_, ExprKind<Expr>> {
+    // Try full-date first (YYYY-MM-DD...)
+    if let Ok((rest_date, (year, month, day))) = full_date(input) {
+        // Check for T or t separator (compound literal)
+        if rest_date.fragment.starts_with('T') || rest_date.fragment.starts_with('t') {
+            let rest2 = Input { fragment: &rest_date.fragment[1..], ..rest_date };
+            let (rest3, (h, m, mantissa, exp)) = partial_time(rest2)?;
+            if let Ok((rest4, (tz_pos, tz_h, tz_m))) = time_offset(rest3) {
+                // Full: YYYY-MM-DDThh:mm:ss+HH:MM -> { date, time, timeZone }
+                let mut fields = BTreeMap::new();
+                fields.insert(Label::from("date"), Expr::new(ExprKind::Num(NumKind::DateLit(year, month, day)), Span::Artificial));
+                fields.insert(Label::from("time"), Expr::new(ExprKind::Num(NumKind::TimeLit(h, m, mantissa, exp)), Span::Artificial));
+                fields.insert(Label::from("timeZone"), Expr::new(ExprKind::Num(NumKind::TimeZoneLit(tz_pos, tz_h, tz_m)), Span::Artificial));
+                return Ok((rest4, ExprKind::RecordLit(fields)));
+            } else {
+                // DateTime only: YYYY-MM-DDThh:mm:ss -> { date, time }
+                let mut fields = BTreeMap::new();
+                fields.insert(Label::from("date"), Expr::new(ExprKind::Num(NumKind::DateLit(year, month, day)), Span::Artificial));
+                fields.insert(Label::from("time"), Expr::new(ExprKind::Num(NumKind::TimeLit(h, m, mantissa, exp)), Span::Artificial));
+                return Ok((rest3, ExprKind::RecordLit(fields)));
+            }
+        }
+        // Standalone date: YYYY-MM-DD
+        return Ok((rest_date, ExprKind::Num(NumKind::DateLit(year, month, day))));
+    }
+
+    // Try partial-time (HH:MM:SS...)
+    if input.fragment.len() >= 5
+        && input.fragment.as_bytes()[0].is_ascii_digit()
+        && input.fragment.as_bytes()[1].is_ascii_digit()
+        && input.fragment.as_bytes()[2] == b':'
+        && input.fragment.as_bytes()[3].is_ascii_digit()
+        && input.fragment.as_bytes()[4].is_ascii_digit()
+    {
+        if let Ok((rest_time, (h, m, mantissa, exp))) = partial_time(input) {
+            if let Ok((rest4, (tz_pos, tz_h, tz_m))) = time_offset(rest_time) {
+                // Time + TimeZone: hh:mm:ss+HH:MM -> { time, timeZone }
+                let mut fields = BTreeMap::new();
+                fields.insert(Label::from("time"), Expr::new(ExprKind::Num(NumKind::TimeLit(h, m, mantissa, exp)), Span::Artificial));
+                fields.insert(Label::from("timeZone"), Expr::new(ExprKind::Num(NumKind::TimeZoneLit(tz_pos, tz_h, tz_m)), Span::Artificial));
+                return Ok((rest4, ExprKind::RecordLit(fields)));
+            }
+            // Standalone time: hh:mm:ss
+            return Ok((rest_time, ExprKind::Num(NumKind::TimeLit(h, m, mantissa, exp))));
+        }
+    }
+
+    // Try time-numoffset (+HH:MM or -HH:MM) - standalone TimeZone
+    if (input.fragment.starts_with('+') || input.fragment.starts_with('-'))
+        && input.fragment.len() >= 6
+        && input.fragment.as_bytes()[1].is_ascii_digit()
+        && input.fragment.as_bytes()[2].is_ascii_digit()
+        && input.fragment.as_bytes()[3] == b':'
+        && input.fragment.as_bytes()[4].is_ascii_digit()
+        && input.fragment.as_bytes()[5].is_ascii_digit()
+    {
+        let (rest, (positive, hours, minutes)) = time_numoffset(input)?;
+        return Ok((rest, ExprKind::Num(NumKind::TimeZoneLit(positive, hours, minutes))));
+    }
+
+    Err(tag_err(input))
+}

@@ -1,0 +1,7 @@
+Type error: error: unbound variable `Z`
+ --> <current file>:1:1
+  |
+...
+4 | Z
+  | ^ not found in this scope
+  |

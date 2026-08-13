@@ -22,6 +22,8 @@ pub(super) fn atom(input: Input<'_>) -> ParseResult<'_, Expr> {
             expression,
             preceded(ws, char(')')),
         ),
+        // Temporal literals (must come before numeric because they share leading chars)
+        map_spanned(temporal_literal, |kind| kind),
         // Numeric literals (order matters: double before natural)
         map_spanned(double_literal, |n| ExprKind::Num(NumKind::Double(n))),
         map_spanned(integer_literal, |n| ExprKind::Num(NumKind::Integer(n))),
