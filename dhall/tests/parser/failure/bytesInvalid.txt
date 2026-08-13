@@ -1,0 +1,6 @@
+ --> 1:2
+  |
+1 | 0x"invalid"
+  |  ^---
+  |
+  = unexpected input; expected operator, end of input, or whitespace-separated expression
