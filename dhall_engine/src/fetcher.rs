@@ -61,11 +61,9 @@ impl ImportFetcher for DefaultFetcher {
             }
             #[cfg(not(target_arch = "wasm32"))]
             ImportTarget::Remote(remote) => {
-                if matches!(base.kind(), ImportLocationKind::Remote(..))
-                    && !matches!(import.mode, ImportMode::Location)
-                {
-                    return Err(ImportError::SanityCheck.into());
-                }
+                // Remote-to-remote imports are allowed; CORS is enforced
+                // after fetching in the resolver. Only block remote→local
+                // and remote→env (handled separately below).
                 let mut url = Url::parse(&format!(
                     "{}://{}",
                     remote.scheme, remote.authority

@@ -25,6 +25,64 @@ use url::Url;
 // TODO: evaluate import headers
 pub type Import = syntax::Import<()>;
 
+/// Check CORS compliance for a child import fetched from a remote parent.
+/// Returns Ok(()) if compliant, Err if the CORS policy disallows the import.
+///
+/// Rules (from the Dhall spec):
+/// 1. If parent is not a remote import → always pass
+/// 2. If parent and child share the same origin → pass
+/// 3. Cross-origin → child's response headers must contain
+///    `access-control-allow-origin` with value `*` or the parent's origin
+#[cfg(not(target_arch = "wasm32"))]
+fn cors_compliant(
+    parent: &ImportLocation,
+    child: &ImportLocation,
+    headers: &[(String, String)],
+) -> Result<(), Error> {
+    // Rule 1: parent is not remote → always pass
+    let parent_url = match parent.kind() {
+        ImportLocationKind::Remote(url) => url,
+        _ => return Ok(()),
+    };
+
+    // Rule 2: same origin → pass
+    if let ImportLocationKind::Remote(child_url) = child.kind() {
+        if parent_url.origin() == child_url.origin() {
+            return Ok(());
+        }
+    } else {
+        // Child is not remote — shouldn't happen in practice, but pass
+        return Ok(());
+    }
+
+    // Rule 3: cross-origin → check Access-Control-Allow-Origin header
+    let parent_origin = {
+        let scheme = parent_url.scheme();
+        let host = parent_url.host_str().unwrap_or("");
+        match parent_url.port() {
+            Some(port) => format!("{}://{}:{}", scheme, host, port),
+            None => format!("{}://{}", scheme, host),
+        }
+    };
+    for (name, value) in headers {
+        if name.to_lowercase() == "access-control-allow-origin"
+            && (value.trim() == "*" || value.trim() == parent_origin)
+        {
+            return Ok(());
+        }
+    }
+    Err(ImportError::SanityCheck.into())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn cors_compliant(
+    _parent: &ImportLocation,
+    _child: &ImportLocation,
+    _headers: &[(String, String)],
+) -> Result<(), Error> {
+    Ok(())
+}
+
 /// Path representation: `PathBuf` when `std` is available, `String` otherwise.
 #[cfg(feature = "std")]
 pub type LocalPath = std::path::PathBuf;
@@ -227,6 +285,7 @@ fn fetch_import<'cx>(
     let span = cx[import_id].span.clone();
 
     let location = env.fetcher().chain(&cx[import_id].base_location, import)?;
+    let base_location = cx[import_id].base_location.clone();
 
     // If the hash is in the on-disk cache, return the cached contents.
     if let Some(typed) = env.get_from_disk_cache(&import.hash) {
@@ -249,6 +308,8 @@ fn fetch_import<'cx>(
                 }
                 _ => {
                     let response = env.fetcher().fetch(&location, location.mode)?;
+                    // CORS check: verify child's headers allow this cross-origin import
+                    cors_compliant(&base_location, &location, &response.headers)?;
                     match location.mode {
                         ImportMode::Code => {
                             let source = match response.content {

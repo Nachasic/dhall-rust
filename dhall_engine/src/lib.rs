@@ -9,6 +9,7 @@ extern crate alloc;
 
 pub mod conv;
 pub mod fetcher;
+pub mod mock_fetcher;
 pub mod parse;
 
 use alloc::borrow::ToOwned;
@@ -24,6 +25,7 @@ use dhall::{Ctxt, Parsed};
 
 pub use dhall::semantics::NoImports;
 pub use fetcher::{DefaultFetcher, FallbackFetcher};
+pub use mock_fetcher::MockHttpFetcher;
 
 /// Re-export core dhall types needed by engine users.
 pub mod types {

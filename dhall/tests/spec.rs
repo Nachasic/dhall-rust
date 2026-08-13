@@ -113,6 +113,10 @@ impl TestFile {
     pub fn resolve<'cx>(&self, cx: Ctxt<'cx>) -> Result<Resolved<'cx>> {
         Ok(self.parse()?.resolve_with_fetcher(cx, Box::new(dhall_engine::DefaultFetcher))?)
     }
+    /// Parse and resolve with a custom fetcher
+    pub fn resolve_with_fetcher<'cx>(&self, cx: Ctxt<'cx>, fetcher: Box<dyn dhall::semantics::ImportFetcher>) -> Result<Resolved<'cx>> {
+        Ok(self.parse()?.resolve_with_fetcher(cx, fetcher)?)
+    }
     /// Parse, resolve and tck the target file
     pub fn typecheck<'cx>(&self, cx: Ctxt<'cx>) -> Result<Typed<'cx>> {
         Ok(self.resolve(cx)?.typecheck(cx)?)
@@ -120,6 +124,10 @@ impl TestFile {
     /// Parse, resolve, tck and normalize the target file
     pub fn normalize<'cx>(&self, cx: Ctxt<'cx>) -> Result<Normalized<'cx>> {
         Ok(self.typecheck(cx)?.normalize(cx))
+    }
+    /// Parse, resolve (with custom fetcher), tck and normalize the target file
+    pub fn normalize_with_fetcher<'cx>(&self, cx: Ctxt<'cx>, fetcher: Box<dyn dhall::semantics::ImportFetcher>) -> Result<Normalized<'cx>> {
+        Ok(self.resolve_with_fetcher(cx, fetcher)?.typecheck(cx)?.normalize(cx))
     }
 
     /// If UPDATE_TEST_FILES is `true`, we overwrite the output files with our own output.
@@ -552,14 +560,6 @@ fn ignore_test(variant: SpecTestKind, path: &str) -> bool {
     let is_failing_for_now = false
         // TODO: fails because of caching issues.
         || path == "type-inference/success/prelude"
-        // TODO: cors
-        || path == "import/success/unit/cors/AllowedAll"
-        || path == "import/success/unit/cors/Prelude"
-        || path == "import/success/unit/cors/SelfImportRelative"
-        || path == "import/success/unit/cors/SelfImportAbsolute"
-        || path == "import/success/unit/cors/SelfImportAbsolute2"
-        || path == "import/success/unit/cors/TwoHops"
-        || path == "import/success/unit/cors/OnlyGithub"
         // TODO: import headers
         || path == "import/success/customHeaders"
         || path == "import/success/headerForwarding"
@@ -667,11 +667,21 @@ fn run_test(test: &SpecTest) -> Result<()> {
                 expected.compare_ui(parsed.to_expr())?;
             }
             ImportSuccess => {
-                let expr = expr.normalize(cx)?;
-                expected.compare(expr.to_expr(cx))?;
+                let expr_path = expr.path().to_string_lossy().to_string();
+                let normalized = if expr_path.contains("cors/") {
+                    expr.normalize_with_fetcher(cx, Box::new(make_cors_mock_fetcher()))?
+                } else {
+                    expr.normalize(cx)?
+                };
+                expected.compare(normalized.to_expr(cx))?;
             }
             ImportFailure => {
-                let err = unwrap_err(expr.resolve(cx))?;
+                let expr_path = expr.path().to_string_lossy().to_string();
+                let err = if expr_path.contains("cors/") {
+                    unwrap_err(expr.resolve_with_fetcher(cx, Box::new(make_cors_mock_fetcher())))?
+                } else {
+                    unwrap_err(expr.resolve(cx))?
+                };
                 expected.compare_ui(err)?;
             }
             SemanticHash => {
@@ -698,6 +708,134 @@ fn run_test(test: &SpecTest) -> Result<()> {
         }
         Ok(())
     })
+}
+
+/// Build a `MockHttpFetcher` pre-loaded with the URLs needed by the CORS spec tests.
+fn make_cors_mock_fetcher() -> dhall_engine::MockHttpFetcher {
+    let cors_all = &[("access-control-allow-origin", "*")];
+    let cors_github = &[("access-control-allow-origin", "https://raw.githubusercontent.com")];
+    let no_cors: &[(&str, &str)] = &[];
+
+    dhall_engine::MockHttpFetcher::new()
+        // Level 1: GitHub URLs (parent is local → no CORS check needed, but we still
+        // need to serve their content so the resolver can parse and chain-import).
+        // We add CORS * headers so these also work when fetched from a remote parent
+        // (e.g., the TwoHops test chains test.dhall-lang.org → github).
+        .with_url(
+            "https://raw.githubusercontent.com/dhall-lang/dhall-lang/5ff7ecd2411894dd9ce307dc23020987361d2d43/tests/import/data/cors/AllowedAll.dhall",
+            "https://test.dhall-lang.org/cors/AllowedAll.dhall",
+            cors_all,
+        )
+        .with_url(
+            "https://raw.githubusercontent.com/dhall-lang/dhall-lang/5ff7ecd2411894dd9ce307dc23020987361d2d43/tests/import/data/cors/SelfImportRelative.dhall",
+            "https://test.dhall-lang.org/cors/SelfImportRelative.dhall",
+            cors_all,
+        )
+        .with_url(
+            "https://raw.githubusercontent.com/dhall-lang/dhall-lang/5ff7ecd2411894dd9ce307dc23020987361d2d43/tests/import/data/cors/SelfImportAbsolute.dhall",
+            "https://test.dhall-lang.org/cors/SelfImportAbsolute.dhall",
+            cors_all,
+        )
+        .with_url(
+            "https://raw.githubusercontent.com/dhall-lang/dhall-lang/5ff7ecd2411894dd9ce307dc23020987361d2d43/tests/import/data/cors/OnlyGithub.dhall",
+            "https://test.dhall-lang.org/cors/OnlyGithub.dhall",
+            cors_all,
+        )
+        .with_url(
+            "https://raw.githubusercontent.com/dhall-lang/dhall-lang/acee30866a179c9e9bb3fc02ec8be2883685eb14/tests/import/data/cors/Prelude.dhall",
+            "https://prelude.dhall-lang.org/List/length",
+            cors_all,
+        )
+        // Level 2: test.dhall-lang.org URLs (parent is github → CORS check applies)
+        .with_url(
+            "https://test.dhall-lang.org/cors/AllowedAll.dhall",
+            "42",
+            cors_all,
+        )
+        .with_url(
+            "https://test.dhall-lang.org/cors/SelfImportRelative.dhall",
+            "./AllowedAll.dhall",
+            cors_all,
+        )
+        .with_url(
+            "https://test.dhall-lang.org/cors/SelfImportAbsolute.dhall",
+            "https://test.dhall-lang.org/cors/AllowedAll.dhall",
+            cors_all,
+        )
+        .with_url(
+            "https://test.dhall-lang.org/cors/OnlyGithub.dhall",
+            "42",
+            cors_github,
+        )
+        .with_url(
+            "https://test.dhall-lang.org/cors/TwoHopsSuccess.dhall",
+            "https://raw.githubusercontent.com/dhall-lang/dhall-lang/5ff7ecd2411894dd9ce307dc23020987361d2d43/tests/import/data/cors/AllowedAll.dhall",
+            cors_all,
+        )
+        .with_url(
+            "https://test.dhall-lang.org/cors/NoCORS.dhall",
+            "42",
+            no_cors,
+        )
+        // TwoHopsFail: parent is test.dhall-lang.org, imports cross-origin from github
+        // but github URL has no CORS header → should fail at second hop
+        .with_url(
+            "https://test.dhall-lang.org/cors/TwoHopsFail.dhall",
+            "https://raw.githubusercontent.com/dhall-lang/dhall-lang/5ff7ecd2411894dd9ce307dc23020987361d2d43/tests/import/data/cors/NoCORS.dhall",
+            cors_all,
+        )
+        // Prelude URL (parent is github → CORS check applies)
+        .with_url(
+            "https://prelude.dhall-lang.org/List/length",
+            "List/length",
+            cors_all,
+        )
+        // CORS failure test URLs
+        .with_url(
+            "https://raw.githubusercontent.com/dhall-lang/dhall-lang/5ff7ecd2411894dd9ce307dc23020987361d2d43/tests/import/data/cors/NoCORS.dhall",
+            "https://test.dhall-lang.org/cors/NoCORS.dhall",
+            no_cors,
+        )
+        .with_url(
+            "https://raw.githubusercontent.com/dhall-lang/dhall-lang/5ff7ecd2411894dd9ce307dc23020987361d2d43/tests/import/data/cors/OnlySelf.dhall",
+            "https://test.dhall-lang.org/cors/OnlySelf.dhall",
+            no_cors,
+        )
+        .with_url(
+            "https://raw.githubusercontent.com/dhall-lang/dhall-lang/5ff7ecd2411894dd9ce307dc23020987361d2d43/tests/import/data/cors/OnlyOther.dhall",
+            "https://test.dhall-lang.org/cors/OnlyOther.dhall",
+            no_cors,
+        )
+        .with_url(
+            "https://raw.githubusercontent.com/dhall-lang/dhall-lang/5ff7ecd2411894dd9ce307dc23020987361d2d43/tests/import/data/cors/Null.dhall",
+            "https://test.dhall-lang.org/cors/Null.dhall",
+            no_cors,
+        )
+        .with_url(
+            "https://raw.githubusercontent.com/dhall-lang/dhall-lang/5ff7ecd2411894dd9ce307dc23020987361d2d43/tests/import/data/cors/Empty.dhall",
+            "https://test.dhall-lang.org/cors/Empty.dhall",
+            no_cors,
+        )
+        .with_url(
+            "https://test.dhall-lang.org/cors/OnlySelf.dhall",
+            "42",
+            &[("access-control-allow-origin", "https://test.dhall-lang.org")],
+        )
+        .with_url(
+            "https://test.dhall-lang.org/cors/OnlyOther.dhall",
+            "42",
+            &[("access-control-allow-origin", "https://other.dhall-lang.org")],
+        )
+        .with_url(
+            "https://test.dhall-lang.org/cors/Null.dhall",
+            "42",
+            &[("access-control-allow-origin", "null")],
+        )
+        .with_url(
+            "https://test.dhall-lang.org/cors/Empty.dhall",
+            "42",
+            &[("access-control-allow-origin", "")],
+        )
 }
 
 fn main() {
