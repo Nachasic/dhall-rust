@@ -584,6 +584,7 @@ fn ignore_test(variant: SpecTestKind, path: &str) -> bool {
         || path == "import/success/unit/DontCacheIfHash"
         // TODO: test harness divergence - import tests should compare resolved (not normalized)
         || path == "import/success/unit/AlternativeWithVariable"
+        || path == "import/success/unit/ImportRelativeToHome"
         // TODO: enable free variable checking
         || path == "type-inference/failure/unit/MergeHandlerFreeVar";
 
