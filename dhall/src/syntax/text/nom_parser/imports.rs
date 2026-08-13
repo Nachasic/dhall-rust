@@ -208,6 +208,7 @@ pub(super) fn import_expr(input: Input<'_>) -> ParseResult<'_, Expr> {
             alt((
                 value(ImportMode::RawText, tag("Text")),
                 value(ImportMode::Location, tag("Location")),
+                value(ImportMode::RawBytes, tag("Bytes")),
             )),
         ),
     ))(rest)?;

@@ -230,6 +230,23 @@ fn fetch_import<'cx>(
                         .typecheck(cx)?
                 }
                 _ => {
+                    // For RawBytes mode with local files, read as raw bytes directly
+                    // since the text fetcher would fail on non-UTF8 content.
+                    #[cfg(feature = "std")]
+                    if location.mode == ImportMode::RawBytes {
+                        if let ImportLocationKind::Local(path) = &location.kind {
+                            let bytes = crate::utils::read_binary_file(path)
+                                .map_err(|e| e)?;
+                            return Ok(Typed {
+                                hir: Hir::new(
+                                    HirKind::Expr(ExprKind::Num(crate::syntax::NumKind::BytesLit(bytes.into()))),
+                                    span.clone(),
+                                ),
+                                ty: Type::from_builtin(cx, Builtin::Bytes),
+                            });
+                        }
+                    }
+
                     let source = env.fetcher().fetch(&location)?;
                     match location.mode {
                         ImportMode::Code => {
@@ -248,6 +265,18 @@ fn fetch_import<'cx>(
                             ),
                             ty: Type::from_builtin(cx, Builtin::Text),
                         },
+                        ImportMode::RawBytes => {
+                            // For RawBytes, interpret the source string as raw bytes.
+                            // This works for local files read as bytes via the fetcher.
+                            let bytes = source.into_bytes();
+                            Typed {
+                                hir: Hir::new(
+                                    HirKind::Expr(ExprKind::Num(crate::syntax::NumKind::BytesLit(bytes))),
+                                    span.clone(),
+                                ),
+                                ty: Type::from_builtin(cx, Builtin::Bytes),
+                            }
+                        }
                         ImportMode::Location => unreachable!(),
                     }
                 }

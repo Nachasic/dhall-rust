@@ -52,6 +52,10 @@ pub enum Builtin {
     Date,
     Time,
     TimeZone,
+    Bytes,
+    DateShow,
+    TimeShow,
+    TimeZoneShow,
 }
 
 impl Builtin {
@@ -91,6 +95,10 @@ impl Builtin {
             "Date" => Some(Date),
             "Time" => Some(Time),
             "TimeZone" => Some(TimeZone),
+            "Bytes" => Some(Bytes),
+            "Date/show" => Some(DateShow),
+            "Time/show" => Some(TimeShow),
+            "TimeZone/show" => Some(TimeZoneShow),
             _ => None,
         }
     }
@@ -140,6 +148,10 @@ macro_rules! make_type {
     (Integer) => { rc(ExprKind::Builtin(Builtin::Integer)) };
     (Double) => { rc(ExprKind::Builtin(Builtin::Double)) };
     (Text) => { rc(ExprKind::Builtin(Builtin::Text)) };
+    (Date) => { rc(ExprKind::Builtin(Builtin::Date)) };
+    (Time) => { rc(ExprKind::Builtin(Builtin::Time)) };
+    (TimeZone) => { rc(ExprKind::Builtin(Builtin::TimeZone)) };
+    (Bytes) => { rc(ExprKind::Builtin(Builtin::Bytes)) };
     ($var:ident) => {
         rc(ExprKind::Var(V(stringify!($var).into(), 0)))
     };
@@ -191,7 +203,7 @@ macro_rules! make_type {
 pub fn type_of_builtin<'cx>(cx: Ctxt<'cx>, b: Builtin) -> Hir<'cx> {
     use Builtin::*;
     let expr = match b {
-        Bool | Natural | Integer | Double | Text | Date | Time | TimeZone => make_type!(Type),
+        Bool | Natural | Integer | Double | Text | Date | Time | TimeZone | Bytes => make_type!(Type),
         List | Optional => make_type!(
             Type -> Type
         ),
@@ -262,6 +274,9 @@ pub fn type_of_builtin<'cx>(cx: Ctxt<'cx>, b: Builtin) -> Hir<'cx> {
         OptionalNone => make_type!(
             forall (A: Type) -> Optional A
         ),
+        DateShow => make_type!(Date -> Text),
+        TimeShow => make_type!(Time -> Text),
+        TimeZoneShow => make_type!(TimeZone -> Text),
     };
     Parsed::from_expr_without_imports(expr)
         .skip_resolve(cx)
@@ -350,7 +365,11 @@ fn apply_builtin<'cx>(
         | (Builtin::Natural, [])
         | (Builtin::Integer, [])
         | (Builtin::Double, [])
-        | (Builtin::Text, []) => Ret::NirKind(BuiltinType(b)),
+        | (Builtin::Text, [])
+        | (Builtin::Date, [])
+        | (Builtin::Time, [])
+        | (Builtin::TimeZone, [])
+        | (Builtin::Bytes, []) => Ret::NirKind(BuiltinType(b)),
         (Builtin::Optional, [t]) => Ret::NirKind(OptionalType(t.clone())),
         (Builtin::List, [t]) => Ret::NirKind(ListType(t.clone())),
 
@@ -586,6 +605,32 @@ fn apply_builtin<'cx>(
             }
             _ => Ret::DoneAsIs,
         },
+        (Builtin::DateShow, [n]) => match &*n.kind() {
+            Num(NumKind::DateLit(y, m, d)) => {
+                Ret::Nir(Nir::from_text(format!("{:04}-{:02}-{:02}", y, m, d)))
+            }
+            _ => Ret::DoneAsIs,
+        },
+        (Builtin::TimeShow, [n]) => match &*n.kind() {
+            Num(NumKind::TimeLit(h, min, mantissa, exponent)) => {
+                let seconds_str = if *exponent == 0 {
+                    format!("{:02}", mantissa)
+                } else {
+                    let divisor = 10u64.pow(*exponent);
+                    let int_part = mantissa / divisor;
+                    let frac_part = mantissa % divisor;
+                    format!("{:02}.{:0>width$}", int_part, frac_part, width = *exponent as usize)
+                };
+                Ret::Nir(Nir::from_text(format!("{:02}:{:02}:{}", h, min, seconds_str)))
+            }
+            _ => Ret::DoneAsIs,
+        },
+        (Builtin::TimeZoneShow, [n]) => match &*n.kind() {
+            Num(NumKind::TimeZoneLit(positive, h, m)) => {
+                Ret::Nir(Nir::from_text(format!("{}{:02}:{:02}", if *positive { "+" } else { "-" }, h, m)))
+            }
+            _ => Ret::DoneAsIs,
+        },
         _ => Ret::DoneAsIs,
     };
     match ret {
@@ -639,6 +684,10 @@ impl core::fmt::Display for Builtin {
             Date => "Date",
             Time => "Time",
             TimeZone => "TimeZone",
+            Bytes => "Bytes",
+            DateShow => "Date/show",
+            TimeShow => "Time/show",
+            TimeZoneShow => "TimeZone/show",
         })
     }
 }

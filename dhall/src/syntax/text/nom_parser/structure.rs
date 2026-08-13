@@ -27,6 +27,7 @@ pub(super) fn atom(input: Input<'_>) -> ParseResult<'_, Expr> {
         // Numeric literals (order matters: double before natural)
         map_spanned(double_literal, |n| ExprKind::Num(NumKind::Double(n))),
         map_spanned(integer_literal, |n| ExprKind::Num(NumKind::Integer(n))),
+        map_spanned(bytes_literal, |b| ExprKind::Num(NumKind::BytesLit(b))),
         map_spanned(natural_literal, |n| ExprKind::Num(NumKind::Natural(n))),
         // Text literal
         map_spanned(double_quote_literal, |t| ExprKind::TextLit(t)),

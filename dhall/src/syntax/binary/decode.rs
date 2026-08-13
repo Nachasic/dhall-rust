@@ -370,6 +370,7 @@ fn cbor_value_to_dhall(data: &Value) -> Result<DecodedExpr, DecodeError> {
                     0 => ImportMode::Code,
                     1 => ImportMode::RawText,
                     2 => ImportMode::Location,
+                    3 => ImportMode::RawBytes,
                     _ => {
                         return Err(DecodeError::WrongFormatError(format!(
                             "import/mode/unknown_mode: {:?}",
@@ -590,6 +591,10 @@ fn cbor_value_to_dhall(data: &Value) -> Result<DecodedExpr, DecodeError> {
                 let h = match hours { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("timezone hours".to_owned())) };
                 let m = match minutes { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("timezone minutes".to_owned())) };
                 ExprKind::Num(NumKind::TimeZoneLit(positive, h, m))
+            }
+            // Bytes literal: [33, <cbor bytes>]
+            [U64(33), Bytes(bytes)] => {
+                ExprKind::Num(NumKind::BytesLit(bytes.clone()))
             }
             // showConstructor: [34, expr]
             [U64(34), t] => {

@@ -351,6 +351,13 @@ impl Display for NumKind {
             TimeZoneLit(positive, h, m) => {
                 write!(f, "{}{:02}:{:02}", if *positive { '+' } else { '-' }, h, m)?;
             }
+            BytesLit(bytes) => {
+                write!(f, "0x\"")?;
+                for b in bytes {
+                    write!(f, "{:02x}", b)?;
+                }
+                write!(f, "\"")?;
+            }
         }
         Ok(())
     }
@@ -543,6 +550,7 @@ impl<SubExpr: Display> Display for Import<SubExpr> {
             Code => {}
             RawText => write!(f, " as Text")?,
             Location => write!(f, " as Location")?,
+            RawBytes => write!(f, " as Bytes")?,
         }
         Ok(())
     }

@@ -3,7 +3,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use alloc::borrow::ToOwned;
-use nom::{branch::alt, bytes::complete::{tag, take_while1},
+use nom::{branch::alt, bytes::complete::{tag, take_while, take_while1},
     character::complete::{char, digit1, one_of},
     combinator::{cut, map, map_res, opt, recognize, value},
     error::context,
@@ -14,16 +14,42 @@ use super::helpers::*;
 use super::expression::expression;
 use crate::syntax::{Expr, ExprKind, InterpolatedText, InterpolatedTextContents, Label, NaiveDouble, NumKind, Span};
 
+/// Parse a hex natural literal: 0x followed by hex digits (not 0x" which is bytes)
+fn hex_natural(input: Input<'_>) -> ParseResult<'_, u64> {
+    let (rest, _) = tag("0x")(input)?;
+    // Reject if followed by a quote (that's a bytes literal)
+    if rest.fragment.starts_with('"') {
+        return Err(tag_err(input));
+    }
+    let (rest, digits) = take_while1(|c: char| c.is_ascii_hexdigit())(rest)?;
+    let n = u64::from_str_radix(digits.fragment, 16).map_err(|_| tag_err(input))?;
+    Ok((rest, n))
+}
+
 pub(super) fn natural_literal(input: Input<'_>) -> ParseResult<'_, u64> {
     alt((
-        // Hex: 0x...
-        map_res(
-            preceded(tag("0x"), take_while1(|c: char| c.is_ascii_hexdigit())),
-            |s: Input<'_>| u64::from_str_radix(s.fragment, 16),
-        ),
+        hex_natural,
         // Decimal (reject leading zeros like 042)
         decimal_natural,
     ))(input)
+}
+
+/// Parse a bytes literal: 0x"<hex pairs>"
+/// Returns the raw bytes.
+pub(super) fn bytes_literal(input: Input<'_>) -> ParseResult<'_, Vec<u8>> {
+    let (rest, _) = tag("0x\"")(input)?;
+    // Collect hex content until closing quote
+    let (rest, hex_content) = take_while(|c: char| c.is_ascii_hexdigit())(rest)?;
+    let (rest, _) = char('"')(rest)?;
+    let hex_str = hex_content.fragment;
+    // Must have even number of hex chars — use backtrackable error so the
+    // parser can try other alternatives (the test expects `0x"0"` to fail
+    // with a generic "unexpected input" message from the expression parser).
+    if hex_str.len() % 2 != 0 {
+        return Err(tag_err(input));
+    }
+    let bytes = hex::decode(hex_str).map_err(|_| tag_err(input))?;
+    Ok((rest, bytes))
 }
 
 pub(super) fn decimal_natural(input: Input<'_>) -> ParseResult<'_, u64> {

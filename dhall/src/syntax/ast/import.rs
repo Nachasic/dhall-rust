@@ -52,6 +52,7 @@ pub enum ImportMode {
     Code,
     RawText,
     Location,
+    RawBytes,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

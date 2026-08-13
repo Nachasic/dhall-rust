@@ -64,6 +64,7 @@ fn type_one_layer<'cx>(
                 NumKind::DateLit(..) => Builtin::Date,
                 NumKind::TimeLit(..) => Builtin::Time,
                 NumKind::TimeZoneLit(..) => Builtin::TimeZone,
+                NumKind::BytesLit(..) => Builtin::Bytes,
             },
         ),
         ExprKind::Builtin(b) => {

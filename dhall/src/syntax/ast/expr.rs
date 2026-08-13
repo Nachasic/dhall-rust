@@ -67,6 +67,8 @@ pub enum NumKind {
     TimeLit(u8, u8, u64, u32),
     /// TimeZone literal: `+08:00` stores (is_positive, hours, minutes)
     TimeZoneLit(bool, u8, u8),
+    /// Bytes literal: `0x"0123456789abcdef"` stores raw bytes
+    BytesLit(Vec<u8>),
 }
 
 /// Syntax tree for expressions

@@ -104,6 +104,7 @@ impl minicbor::Encode<()> for ImportMode {
             ImportMode::Code => 0,
             ImportMode::RawText => 1,
             ImportMode::Location => 2,
+            ImportMode::RawBytes => 3,
         };
         mode.encode(e, ctx)
     }
@@ -153,6 +154,11 @@ impl minicbor::Encode<()> for Expr {
                 positive.encode(enc, ctx)?;
                 (*h as u64).encode(enc, ctx)?;
                 (*m as u64).encode(enc, ctx)?;
+            }
+            Num(BytesLit(bytes)) => {
+                enc.array(2)?;
+                33u64.encode(enc, ctx)?;
+                enc.bytes(bytes)?;
             }
             Op(BoolIf(x, y, z)) => (14u64, x, y, z).encode(enc, ctx)?,
             Var(V(l, n)) if l.as_ref() == "_" => {
