@@ -28,10 +28,20 @@ fn hex_natural(input: Input<'_>) -> ParseResult<'_, u64> {
 
 pub(super) fn natural_literal(input: Input<'_>) -> ParseResult<'_, u64> {
     alt((
+        // Binary: 0b...
+        binary_natural,
         hex_natural,
         // Decimal (reject leading zeros like 042)
         decimal_natural,
     ))(input)
+}
+
+/// Parse a binary natural literal: 0b followed by binary digits
+fn binary_natural(input: Input<'_>) -> ParseResult<'_, u64> {
+    let (rest, _) = tag("0b")(input)?;
+    let (rest, digits) = take_while1(|c: char| c == '0' || c == '1')(rest)?;
+    let n = u64::from_str_radix(digits.fragment, 2).map_err(|_| tag_err(input))?;
+    Ok((rest, n))
 }
 
 /// Parse a bytes literal: 0x"<hex pairs>"

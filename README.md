@@ -65,7 +65,7 @@ assert_eq!(result.to_string(), "42");
 ## Standard-compliance
 
 This implementation currently supports most of the [Dhall
-standard](https://github.com/dhall-lang/dhall-lang) version `20.0.0`.
+standard](https://github.com/dhall-lang/dhall-lang) version `23.1.0`.
 
 The main missing feature is import headers. See
 [here](https://github.com/Nadrieril/dhall-rust/issues?q=is%3Aopen+is%3Aissue+label%3Astandard-compliance)
