@@ -1,4 +1,4 @@
-Type error: error: Merge2ArgMustBeUnionOrOptional
+error: Merge2ArgMustBeUnionOrOptional
  --> <current file>:1:1
   |
 1 | merge { x = λ(_ : Bool) → _ } <> : Bool

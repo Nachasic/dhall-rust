@@ -1,4 +1,4 @@
-Type error: error: DuplicateFieldName
+error: DuplicateFieldName
  --> <current file>:1:14
   |
 ...

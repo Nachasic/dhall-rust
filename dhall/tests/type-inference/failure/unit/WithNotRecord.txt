@@ -1,4 +1,4 @@
-Type error: error: WithMustBeRecord
+error: WithMustBeRecord
  --> <current file>:1:2
   |
 1 | 5 with a = 10

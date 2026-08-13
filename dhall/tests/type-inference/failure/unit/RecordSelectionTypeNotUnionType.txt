@@ -1,4 +1,4 @@
-Type error: error: NotARecord
+error: NotARecord
  --> <current file>:1:1
   |
 1 | Bool.x

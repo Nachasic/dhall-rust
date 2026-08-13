@@ -1,4 +1,4 @@
-Type error: error: InvalidVariantType
+error: InvalidVariantType
  --> <current file>:1:7
   |
 1 | < x : True >

@@ -1,4 +1,4 @@
-Type error: error: WithOptionalTypeMismatch
+error: WithOptionalTypeMismatch
  --> <current file>:1:23
   |
 1 | (None { x : Natural }) with ?.x = True

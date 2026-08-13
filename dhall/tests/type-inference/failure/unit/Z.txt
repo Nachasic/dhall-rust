@@ -1,4 +1,4 @@
-Type error: error: unbound variable `Z`
+error: unbound variable `Z`
  --> <current file>:1:1
   |
 ...

@@ -1,4 +1,4 @@
-Type error: error: `toMap` only accepts records of type `Type`
+error: `toMap` only accepts records of type `Type`
  --> <current file>:1:1
   |
 1 | toMap { x = Bool }

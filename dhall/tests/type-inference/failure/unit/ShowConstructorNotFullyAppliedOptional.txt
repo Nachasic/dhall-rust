@@ -1,4 +1,4 @@
-Type error: error: ShowConstructorNotOnUnion
+error: ShowConstructorNotOnUnion
  --> <current file>:1:1
   |
 1 | showConstructor None

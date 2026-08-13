@@ -1,4 +1,4 @@
-Type error: error: Merge1ArgMustBeRecord
+error: Merge1ArgMustBeRecord
  --> <current file>:1:1
   |
 1 | merge True < x >.x

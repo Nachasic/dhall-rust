@@ -1,4 +1,4 @@
-Type error: error: annot mismatch: Bool != Natural
+error: annot mismatch: Bool != Natural
  --> <current file>:1:19
   |
 1 | let x : Natural = True in True

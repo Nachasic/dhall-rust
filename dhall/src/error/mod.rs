@@ -15,6 +15,7 @@ pub type Result<T> = core::result::Result<T, Error>;
 #[derive(Debug)]
 pub struct Error {
     kind: ErrorKind,
+    recoverable: bool,
 }
 
 #[derive(Debug)]
@@ -76,7 +77,27 @@ pub enum CacheError {
 
 impl Error {
     pub fn new(kind: ErrorKind) -> Self {
-        Error { kind }
+        Error { kind, recoverable: false }
+    }
+    /// Returns true if this error represents an absent import that the `?`
+    /// operator should recover from. Only missing imports are recoverable;
+    /// type errors, parse errors, hash mismatches, and cycles propagate.
+    pub fn is_recoverable(&self) -> bool {
+        if self.recoverable {
+            return true;
+        }
+        match &self.kind {
+            ErrorKind::Resolve(
+                ImportError::Missing | ImportError::MissingEnvVar | ImportError::MissingHome
+            ) => true,
+            #[cfg(all(not(target_arch = "wasm32"), feature = "std"))]
+            ErrorKind::IO(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+            _ => false,
+        }
+    }
+    /// Mark this error as recoverable (used when wrapping import errors).
+    pub fn set_recoverable(&mut self, recoverable: bool) {
+        self.recoverable = recoverable;
     }
     pub fn kind(&self) -> &ErrorKind {
         &self.kind
@@ -89,13 +110,33 @@ impl TypeError {
     }
 }
 
+impl core::fmt::Display for ImportError {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+        match self {
+            ImportError::Missing => write!(f, "missing import"),
+            ImportError::MissingEnvVar => write!(f, "environment variable not set"),
+            ImportError::MissingHome => write!(f, "could not determine home directory"),
+            ImportError::SanityCheck => write!(f, "import violated sanity check"),
+            ImportError::UnexpectedImport(_) => write!(f, "unexpected import"),
+            ImportError::ImportCycle(stack, location) => {
+                write!(f, "import cycle detected: ")?;
+                for loc in stack {
+                    write!(f, "{} -> ", loc)?;
+                }
+                write!(f, "{}", location)
+            }
+            #[cfg(all(not(target_arch = "wasm32"), feature = "std"))]
+            ImportError::Url(e) => write!(f, "invalid URL: {}", e),
+        }
+    }
+}
+
 impl core::fmt::Display for TypeError {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         use TypeMessage::*;
-        let msg = match &self.message {
-            Custom(s) => format!("Type error: {}", s),
-        };
-        write!(f, "{}", msg)
+        match &self.message {
+            Custom(s) => write!(f, "{}", s),
+        }
     }
 }
 
@@ -122,7 +163,7 @@ impl core::fmt::Display for Error {
             ErrorKind::Parse(err) => write!(f, "{}", err),
             ErrorKind::Decode(err) => write!(f, "{:?}", err),
             ErrorKind::Encode(err) => write!(f, "{:?}", err),
-            ErrorKind::Resolve(err) => write!(f, "{:?}", err),
+            ErrorKind::Resolve(err) => write!(f, "{}", err),
             ErrorKind::Typecheck(err) => write!(f, "{}", err),
             #[cfg(all(not(target_arch = "wasm32"), feature = "std"))]
             ErrorKind::Cache(err) => write!(f, "{:?}", err),

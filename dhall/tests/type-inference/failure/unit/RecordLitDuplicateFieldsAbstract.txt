@@ -1,4 +1,4 @@
-Type error: error: DuplicateFieldName
+error: DuplicateFieldName
   --> <current file>:6:47
    |
  1 | {-  This test illustrates that duplicate fields need not be literals in order

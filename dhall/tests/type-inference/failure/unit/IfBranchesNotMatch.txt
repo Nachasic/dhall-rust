@@ -1,4 +1,4 @@
-Type error: error: IfBranchMismatch
+error: IfBranchMismatch
  --> <current file>:1:1
   |
 1 | if True then 1 else ""

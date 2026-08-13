@@ -1,6 +1,6 @@
-Type error: error: error
+error: import failed
  --> <current file>:1:1
   |
 1 | missing
-  | ^^^^^^^ Missing
+  | ^^^^^^^ missing import
   |

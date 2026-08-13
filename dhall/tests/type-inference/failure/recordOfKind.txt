@@ -1,4 +1,4 @@
-Type error: error: InvalidFieldType
+error: InvalidFieldType
  --> <current file>:1:7
   |
 1 | { a = Kind }

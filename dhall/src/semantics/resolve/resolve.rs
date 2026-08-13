@@ -95,6 +95,24 @@ impl ImportLocation {
     }
 }
 
+impl core::fmt::Display for ImportLocation {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+        match &self.kind {
+            ImportLocationKind::Local(path) => {
+                #[cfg(feature = "std")]
+                { write!(f, "{}", path.display()) }
+                #[cfg(not(feature = "std"))]
+                { write!(f, "{}", path) }
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            ImportLocationKind::Remote(url) => write!(f, "{}", url),
+            ImportLocationKind::Env(name) => write!(f, "env:{}", name),
+            ImportLocationKind::Missing => write!(f, "missing"),
+            ImportLocationKind::NoImport => write!(f, "<no import>"),
+        }
+    }
+}
+
 impl ImportLocationKind {
     pub fn to_location(&self) -> Expr {
         let (field_name, arg) = match self {
@@ -285,11 +303,19 @@ fn fetch_import<'cx>(
         });
         let typed = match res {
             Ok(typed) => typed,
-            Err(e) => mkerr(
-                ErrorBuilder::new("error")
-                    .span_err(span.clone(), e.to_string())
-                    .format(),
-            )?,
+            Err(e) => {
+                let recoverable = e.is_recoverable();
+                let type_err = mkerr::<(), _>(
+                    ErrorBuilder::new("import failed")
+                        .span_err(span.clone(), e.to_string())
+                        .format(),
+                ).unwrap_err();
+                let mut wrapped = Error::from(type_err);
+                if recoverable {
+                    wrapped.set_recoverable(true);
+                }
+                return Err(wrapped);
+            }
         };
 
         let res_id = cx.push_import_result(typed);
@@ -393,11 +419,15 @@ fn resolve_nodes<'cx>(
             }
             ImportNode::Alternative(alt) => {
                 let alt = &env.cx()[alt];
-                if resolve_nodes(env, &alt.left_imports).is_ok() {
-                    alt.set_selected(true);
-                } else {
-                    resolve_nodes(env, &alt.right_imports)?;
-                    alt.set_selected(false);
+                match resolve_nodes(env, &alt.left_imports) {
+                    Ok(()) => {
+                        alt.set_selected(true);
+                    }
+                    Err(e) if e.is_recoverable() => {
+                        resolve_nodes(env, &alt.right_imports)?;
+                        alt.set_selected(false);
+                    }
+                    Err(e) => return Err(e),
                 }
             }
         }

@@ -1,4 +1,4 @@
-Type error: error: annot mismatch: { id : Optional Natural } != { id : Optional Natural, name : Text }
+error: annot mismatch: { id : Optional Natural } != { id : Optional Natural, name : Text }
  --> <current file>:1:5
   |
 ...

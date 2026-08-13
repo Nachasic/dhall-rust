@@ -1,4 +1,4 @@
-Type error: error: MergeVariantMissingHandler
+error: MergeVariantMissingHandler
  --> <current file>:1:1
   |
 1 | merge {=} (< x : Bool >.x True)

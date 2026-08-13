@@ -1,4 +1,4 @@
-Type error: error: Expected a type, found: `1`
+error: Expected a type, found: `1`
  --> <current file>:1:9
   |
 1 | Bool -> 1

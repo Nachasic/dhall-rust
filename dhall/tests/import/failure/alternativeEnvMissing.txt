@@ -1,6 +1,6 @@
-Type error: error: error
+error: import failed
  --> <current file>:1:13
   |
 1 | env:UNSET ? missing
-  |             ^^^^^^^ Missing
+  |             ^^^^^^^ missing import
   |

@@ -1,4 +1,4 @@
-Type error: error: hash mismatch
+error: hash mismatch
  --> <current file>:2:27
   |
 1 | -- This ensures that even if the file gets imported without hash first, the hash check is not skipped later

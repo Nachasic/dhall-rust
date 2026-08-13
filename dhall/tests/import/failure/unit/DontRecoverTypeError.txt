@@ -1,0 +1,11 @@
+error: import failed
+ --> <current file>:1:1
+  |
+1 | ../../data/doesNotTypecheck.dhall ? 0
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ error: expected function, found `Natural`
+ --> <current file>:1:1
+  |
+1 | 0 0
+  | ^ function application requires a function
+  |
+  |

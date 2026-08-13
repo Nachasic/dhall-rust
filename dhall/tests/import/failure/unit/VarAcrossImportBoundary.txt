@@ -1,8 +1,8 @@
-Type error: error: error
+error: import failed
  --> <current file>:1:15
   |
 1 | \(x: Bool) -> ../../data/importBoundary.dhall
-  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Type error: error: unbound variable `x`
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ error: unbound variable `x`
  --> <current file>:1:1
   |
 ...

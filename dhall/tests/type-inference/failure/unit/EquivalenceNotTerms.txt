@@ -1,4 +1,4 @@
-Type error: error: EquivalenceArgumentsMustBeTerms
+error: EquivalenceArgumentsMustBeTerms
  --> <current file>:1:1
   |
 1 | Bool === Bool

@@ -1,4 +1,4 @@
-Type error: error: MergeEmptyNeedsAnnotation
+error: MergeEmptyNeedsAnnotation
  --> <current file>:1:27
   |
 1 | \(x: <>) -> let y: Bool = merge {=} x in 1

@@ -1,0 +1,16 @@
+error: import failed
+ --> <current file>:1:1
+  |
+1 | ../../data/cycle.dhall ? 0
+  | ^^^^^^^^^^^^^^^^^^^^^^ error: import failed
+ --> <current file>:1:1
+  |
+1 | ../failure/unit/Cycle.dhall
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ error: import failed
+ --> <current file>:1:1
+  |
+1 | ../../data/cycle.dhall
+  | ^^^^^^^^^^^^^^^^^^^^^^ import cycle detected: ./dhall-lang/tests/import/data/cycle.dhall -> ./dhall-lang/tests/import/failure/unit/Cycle.dhall -> ./dhall-lang/tests/import/data/cycle.dhall
+  |
+  |
+  |

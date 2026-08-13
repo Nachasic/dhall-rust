@@ -1,4 +1,4 @@
-Type error: error: ProjectionMissingEntry
+error: ProjectionMissingEntry
  --> <current file>:1:1
   |
 1 | {=}.{ x }

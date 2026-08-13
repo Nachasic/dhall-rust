@@ -1,4 +1,4 @@
-Type error: error: annot mismatch: { x : Natural } != { x : Text }
+error: annot mismatch: { x : Natural } != { x : Text }
  --> <current file>:1:1
   |
 1 | { x = 1 } : { x : Text }

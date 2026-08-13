@@ -1,4 +1,4 @@
-Type error: error: wrong type of function argument
+error: wrong type of function argument
  --> <current file>:1:1
   |
 1 | Natural/subtract True True

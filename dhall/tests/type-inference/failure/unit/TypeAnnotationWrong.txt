@@ -1,4 +1,4 @@
-Type error: error: annot mismatch: Natural != Bool
+error: annot mismatch: Natural != Bool
  --> <current file>:1:1
   |
 1 | 1 : Bool

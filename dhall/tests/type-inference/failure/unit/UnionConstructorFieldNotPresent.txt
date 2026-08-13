@@ -1,4 +1,4 @@
-Type error: error: MissingUnionField
+error: MissingUnionField
  --> <current file>:1:1
   |
 1 | < x : Bool >.y

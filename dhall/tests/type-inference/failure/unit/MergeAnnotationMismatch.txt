@@ -1,4 +1,4 @@
-Type error: error: MergeAnnotMismatch
+error: MergeAnnotMismatch
  --> <current file>:1:1
   |
 1 | merge { x = 0 } < x >.x : Bool

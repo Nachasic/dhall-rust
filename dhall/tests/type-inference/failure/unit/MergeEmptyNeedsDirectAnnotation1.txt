@@ -1,4 +1,4 @@
-Type error: error: MergeEmptyNeedsAnnotation
+error: MergeEmptyNeedsAnnotation
  --> <current file>:1:14
   |
 1 | \(x: <>) -> (merge {=} x) : Bool

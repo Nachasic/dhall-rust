@@ -1,16 +1,16 @@
-Type error: error: error
+error: import failed
  --> <current file>:1:1
   |
 1 | ../../data/cycle.dhall
-  | ^^^^^^^^^^^^^^^^^^^^^^ Type error: error: error
+  | ^^^^^^^^^^^^^^^^^^^^^^ error: import failed
  --> <current file>:1:1
   |
 1 | ../failure/unit/Cycle.dhall
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ Type error: error: error
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ error: import failed
  --> <current file>:1:1
   |
 1 | ../../data/cycle.dhall
-  | ^^^^^^^^^^^^^^^^^^^^^^ ImportCycle([ImportLocation { kind: Local("./dhall-lang/tests/import/data/cycle.dhall"), mode: Code }, ImportLocation { kind: Local("./dhall-lang/tests/import/failure/unit/Cycle.dhall"), mode: Code }], ImportLocation { kind: Local("./dhall-lang/tests/import/data/cycle.dhall"), mode: Code })
+  | ^^^^^^^^^^^^^^^^^^^^^^ import cycle detected: ./dhall-lang/tests/import/data/cycle.dhall -> ./dhall-lang/tests/import/failure/unit/Cycle.dhall -> ./dhall-lang/tests/import/data/cycle.dhall
   |
   |
   |
