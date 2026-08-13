@@ -9,7 +9,8 @@ use alloc::vec::Vec;
 
 use dhall::error::{Error, ImportError};
 use dhall::semantics::{
-    Canonicalize, Import, ImportFetcher, ImportLocation, ImportLocationKind,
+    Canonicalize, Import, ImportContent, ImportFetcher, ImportLocation,
+    ImportLocationKind, ImportResponse,
 };
 use dhall::syntax::{FilePath, FilePrefix, ImportMode, ImportTarget};
 
@@ -36,9 +37,9 @@ impl<A: ImportFetcher, B: ImportFetcher> ImportFetcher for FallbackFetcher<A, B>
         self.primary.chain(base, import)
             .or_else(|_| self.fallback.chain(base, import))
     }
-    fn fetch(&self, location: &ImportLocation) -> Result<String, Error> {
-        self.primary.fetch(location)
-            .or_else(|_| self.fallback.fetch(location))
+    fn fetch(&self, location: &ImportLocation, mode: ImportMode) -> Result<ImportResponse, Error> {
+        self.primary.fetch(location, mode)
+            .or_else(|_| self.fallback.fetch(location, mode))
     }
 }
 
@@ -88,8 +89,11 @@ impl ImportFetcher for DefaultFetcher {
         Ok(ImportLocation::new(kind, import.mode))
     }
 
-    fn fetch(&self, location: &ImportLocation) -> Result<String, Error> {
-        fetch_text(location.kind())
+    fn fetch(&self, location: &ImportLocation, mode: ImportMode) -> Result<ImportResponse, Error> {
+        match mode {
+            ImportMode::RawBytes => fetch_bytes(location.kind()),
+            _ => fetch_text(location.kind()),
+        }
     }
 }
 
@@ -185,16 +189,16 @@ pub(crate) fn resolve_home(path: impl AsRef<std::path::Path>) -> Result<PathBuf,
 }
 
 #[cfg(feature = "std")]
-fn fetch_text(kind: &ImportLocationKind) -> Result<String, Error> {
+fn fetch_text(kind: &ImportLocationKind) -> Result<ImportResponse, Error> {
     Ok(match kind {
         ImportLocationKind::Local(path) => {
             let path = resolve_home(path)?;
-            std::fs::read_to_string(path)?
+            ImportResponse::text(std::fs::read_to_string(path)?)
         }
         #[cfg(not(target_arch = "wasm32"))]
-        ImportLocationKind::Remote(url) => download_http_text(url.clone())?,
+        ImportLocationKind::Remote(url) => download_http(url.clone())?,
         ImportLocationKind::Env(var_name) => match std::env::var(var_name) {
-            Ok(val) => val,
+            Ok(val) => ImportResponse::text(val),
             Err(_) => return Err(ImportError::MissingEnvVar.into()),
         },
         ImportLocationKind::Missing => {
@@ -205,16 +209,58 @@ fn fetch_text(kind: &ImportLocationKind) -> Result<String, Error> {
 }
 
 #[cfg(not(feature = "std"))]
-fn fetch_text(_kind: &ImportLocationKind) -> Result<String, Error> {
+fn fetch_text(_kind: &ImportLocationKind) -> Result<ImportResponse, Error> {
+    Err(ImportError::Missing.into())
+}
+
+#[cfg(feature = "std")]
+fn fetch_bytes(kind: &ImportLocationKind) -> Result<ImportResponse, Error> {
+    Ok(match kind {
+        ImportLocationKind::Local(path) => {
+            let path = resolve_home(path)?;
+            ImportResponse::bytes(std::fs::read(path)?)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        ImportLocationKind::Remote(url) => {
+            // For remote bytes, fetch as text and convert
+            let resp = download_http(url.clone())?;
+            match resp.content {
+                ImportContent::Text(s) => ImportResponse {
+                    content: ImportContent::Bytes(s.into_bytes()),
+                    headers: resp.headers,
+                },
+                ImportContent::Bytes(_) => resp,
+            }
+        }
+        ImportLocationKind::Env(var_name) => match std::env::var(var_name) {
+            Ok(val) => ImportResponse::bytes(val.into_bytes()),
+            Err(_) => return Err(ImportError::MissingEnvVar.into()),
+        },
+        ImportLocationKind::Missing => {
+            return Err(ImportError::Missing.into())
+        }
+        ImportLocationKind::NoImport => unreachable!(),
+    })
+}
+
+#[cfg(not(feature = "std"))]
+fn fetch_bytes(_kind: &ImportLocationKind) -> Result<ImportResponse, Error> {
     Err(ImportError::Missing.into())
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "std", feature = "reqwest"))]
-pub(crate) fn download_http_text(url: Url) -> Result<String, Error> {
-    Ok(reqwest::blocking::get(url).unwrap().text().unwrap())
+pub(crate) fn download_http(url: Url) -> Result<ImportResponse, Error> {
+    let resp = reqwest::blocking::get(url).unwrap();
+    let headers: Vec<(String, String)> = resp
+        .headers()
+        .iter()
+        .map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap_or("").to_owned()))
+        .collect();
+    let text = resp.text().unwrap();
+    Ok(ImportResponse::text_with_headers(text, headers))
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "std", not(feature = "reqwest")))]
-pub(crate) fn download_http_text(_url: Url) -> Result<String, Error> {
+pub(crate) fn download_http(_url: Url) -> Result<ImportResponse, Error> {
     panic!("Remote imports are disabled in this build of dhall-rust")
 }

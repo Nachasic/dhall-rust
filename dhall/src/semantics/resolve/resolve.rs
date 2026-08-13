@@ -7,9 +7,9 @@ use alloc::boxed::Box;
 
 use crate::builtins::Builtin;
 use crate::error::ErrorBuilder;
-use crate::error::Error;
+use crate::error::{Error, ImportError};
 use crate::operations::{BinOp, OpKind};
-use crate::semantics::{mkerr, Hir, HirKind, ImportEnv, ImportFetcher, NameEnv, NoImports, Type};
+use crate::semantics::{mkerr, Hir, HirKind, ImportContent, ImportEnv, ImportFetcher, NameEnv, NoImports, Type};
 use crate::syntax;
 use crate::syntax::{
     Expr, ExprKind, FilePath, ImportMode, ImportTarget, Span,
@@ -248,26 +248,13 @@ fn fetch_import<'cx>(
                         .typecheck(cx)?
                 }
                 _ => {
-                    // For RawBytes mode with local files, read as raw bytes directly
-                    // since the text fetcher would fail on non-UTF8 content.
-                    #[cfg(feature = "std")]
-                    if location.mode == ImportMode::RawBytes {
-                        if let ImportLocationKind::Local(path) = &location.kind {
-                            let bytes = crate::utils::read_binary_file(path)
-                                .map_err(|e| e)?;
-                            return Ok(Typed {
-                                hir: Hir::new(
-                                    HirKind::Expr(ExprKind::Num(crate::syntax::NumKind::BytesLit(bytes.into()))),
-                                    span.clone(),
-                                ),
-                                ty: Type::from_builtin(cx, Builtin::Bytes),
-                            });
-                        }
-                    }
-
-                    let source = env.fetcher().fetch(&location)?;
+                    let response = env.fetcher().fetch(&location, location.mode)?;
                     match location.mode {
                         ImportMode::Code => {
+                            let source = match response.content {
+                                ImportContent::Text(s) => s,
+                                ImportContent::Bytes(_) => return Err(ImportError::Missing.into()),
+                            };
                             let expr = crate::syntax::parse_expr(&source)?;
                             let parsed = Parsed(expr, location.clone());
                             let typed = resolve_with_env(env, parsed)?.typecheck(cx)?;
@@ -276,17 +263,25 @@ fn fetch_import<'cx>(
                                 ty: typed.ty,
                             }
                         }
-                        ImportMode::RawText => Typed {
-                            hir: Hir::new(
-                                HirKind::Expr(ExprKind::TextLit(source.into())),
-                                span.clone(),
-                            ),
-                            ty: Type::from_builtin(cx, Builtin::Text),
-                        },
+                        ImportMode::RawText => {
+                            let source = match response.content {
+                                ImportContent::Text(s) => s,
+                                ImportContent::Bytes(b) => String::from_utf8(b)
+                                    .map_err(|_| Error::from(ImportError::Missing))?,
+                            };
+                            Typed {
+                                hir: Hir::new(
+                                    HirKind::Expr(ExprKind::TextLit(source.into())),
+                                    span.clone(),
+                                ),
+                                ty: Type::from_builtin(cx, Builtin::Text),
+                            }
+                        }
                         ImportMode::RawBytes => {
-                            // For RawBytes, interpret the source string as raw bytes.
-                            // This works for local files read as bytes via the fetcher.
-                            let bytes = source.into_bytes();
+                            let bytes = match response.content {
+                                ImportContent::Bytes(b) => b,
+                                ImportContent::Text(s) => s.into_bytes(),
+                            };
                             Typed {
                                 hir: Hir::new(
                                     HirKind::Expr(ExprKind::Num(crate::syntax::NumKind::BytesLit(bytes))),

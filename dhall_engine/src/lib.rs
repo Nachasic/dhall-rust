@@ -31,7 +31,7 @@ pub mod types {
     pub use dhall::ctxt::CustomBuiltinHandler;
     pub use dhall::ctxt::{ScopedBuiltinField, ScopedBuiltinGroup};
     pub use dhall::operations::OpKind;
-    pub use dhall::semantics::{Hir, HirKind, ImportFetcher, ImportLocation, ImportLocationKind, LocalPath, Nir, NirKind, NoImports, TextLit};
+    pub use dhall::semantics::{Hir, HirKind, ImportContent, ImportFetcher, ImportLocation, ImportLocationKind, ImportResponse, LocalPath, Nir, NirKind, NoImports, ResponseHeaders, TextLit};
     pub use dhall::syntax::{Expr, ExprKind, ImportMode, Label, NumKind, Span};
     pub use dhall::{Ctxt, Normalized, Parsed, Resolved, Typed};
     pub use crate::conv::{DhallType, FromNir, IntoNir, NirExt, NirRecord, NirRecordBuilder};
@@ -291,7 +291,7 @@ impl ImportFetcher for ArcFetcher {
     fn chain(&self, base: &dhall::semantics::ImportLocation, import: &dhall::semantics::Import) -> Result<dhall::semantics::ImportLocation, dhall::error::Error> {
         self.0.chain(base, import)
     }
-    fn fetch(&self, location: &dhall::semantics::ImportLocation) -> Result<String, dhall::error::Error> {
-        self.0.fetch(location)
+    fn fetch(&self, location: &dhall::semantics::ImportLocation, mode: dhall::syntax::ImportMode) -> Result<dhall::semantics::ImportResponse, dhall::error::Error> {
+        self.0.fetch(location, mode)
     }
 }

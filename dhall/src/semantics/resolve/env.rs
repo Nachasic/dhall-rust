@@ -7,8 +7,45 @@ use crate::error::{Error, ImportError};
 #[cfg(all(not(target_arch = "wasm32"), feature = "std"))]
 use crate::semantics::Cache;
 use crate::semantics::{check_hash, AlphaVar, ImportLocation, ImportLocationKind, VarEnv};
-use crate::syntax::{Hash, Label, V};
+use crate::syntax::{Hash, ImportMode, Label, V};
 use crate::{Ctxt, ImportId, ImportResultId, Typed};
+
+/// Content returned by a fetch operation.
+#[derive(Debug, Clone)]
+pub enum ImportContent {
+    /// UTF-8 text content (for Code and RawText modes).
+    Text(String),
+    /// Raw byte content (for RawBytes mode).
+    Bytes(Vec<u8>),
+}
+
+/// HTTP response headers (lowercased header names).
+/// Empty for local file and environment variable imports.
+pub type ResponseHeaders = Vec<(String, String)>;
+
+/// Full response from fetching an import.
+#[derive(Debug, Clone)]
+pub struct ImportResponse {
+    /// The fetched content.
+    pub content: ImportContent,
+    /// Response headers from the fetch (relevant for remote HTTP imports).
+    pub headers: ResponseHeaders,
+}
+
+impl ImportResponse {
+    /// Create a text response with no headers (typical for local/env imports).
+    pub fn text(content: String) -> Self {
+        ImportResponse { content: ImportContent::Text(content), headers: Vec::new() }
+    }
+    /// Create a bytes response with no headers (typical for local binary files).
+    pub fn bytes(content: Vec<u8>) -> Self {
+        ImportResponse { content: ImportContent::Bytes(content), headers: Vec::new() }
+    }
+    /// Create a text response with headers (typical for remote HTTP imports).
+    pub fn text_with_headers(content: String, headers: ResponseHeaders) -> Self {
+        ImportResponse { content: ImportContent::Text(content), headers }
+    }
+}
 
 /// Trait for import fetching. The fetcher is fully responsible for
 /// resolving import paths and fetching their content — there is no
@@ -22,7 +59,7 @@ pub trait ImportFetcher {
     ) -> Result<ImportLocation, Error>;
 
     /// Fetch content for a resolved location.
-    fn fetch(&self, location: &ImportLocation) -> Result<String, Error>;
+    fn fetch(&self, location: &ImportLocation, mode: ImportMode) -> Result<ImportResponse, Error>;
 }
 
 /// A fetcher that rejects all imports. Used by `skip_resolve`.
@@ -40,7 +77,7 @@ impl ImportFetcher for NoImports {
             Err(ImportError::Missing.into())
         }
     }
-    fn fetch(&self, _location: &ImportLocation) -> Result<String, Error> {
+    fn fetch(&self, _location: &ImportLocation, _mode: ImportMode) -> Result<ImportResponse, Error> {
         Err(ImportError::Missing.into())
     }
 }

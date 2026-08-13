@@ -28,7 +28,13 @@ pub fn parse_binary_file(f: &Path) -> Result<Parsed, Error> {
 /// Parse Dhall source fetched from a remote URL.
 #[cfg(all(not(target_arch = "wasm32"), feature = "std"))]
 pub fn parse_remote(url: url::Url) -> Result<Parsed, Error> {
-    let body = crate::fetcher::download_http_text(url.clone())?;
+    let response = crate::fetcher::download_http(url.clone())?;
+    let body = match response.content {
+        dhall::semantics::ImportContent::Text(s) => s,
+        dhall::semantics::ImportContent::Bytes(b) => {
+            String::from_utf8(b).map_err(|_| dhall::error::Error::from(dhall::error::ImportError::Missing))?
+        }
+    };
     let expr = dhall::syntax::parse_expr(&body)?;
     let root = dhall::semantics::ImportLocation::remote_dhall_code(url);
     Ok(Parsed::from_expr(expr, root))
