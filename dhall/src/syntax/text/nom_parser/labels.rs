@@ -10,7 +10,7 @@ use crate::syntax::{Expr, ExprKind, Label, NumKind, UnspannedExpr, V, Const};
 pub(super) const RESERVED: &[&str] = &[
     "if", "then", "else", "let", "in", "using", "missing", "as",
     "Infinity", "NaN", "merge", "Some", "toMap", "assert", "forall",
-    "with",
+    "with", "showConstructor",
 ];
 
 /// Check if a name is a builtin or constant (True, False, Type, Kind, Sort, or Builtin::parse).

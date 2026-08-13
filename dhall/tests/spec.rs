@@ -519,7 +519,8 @@ fn ignore_test(variant: SpecTestKind, path: &str) -> bool {
         || path == "normalization/success/simple/integerToDouble"
         // These don't typecheck but we always tck before normalizing.
         || path == "alpha-normalization/success/unit/FunctionNestedBindingXXFree"
-        || path == "normalization/success/unit/Sort";
+        || path == "normalization/success/unit/Sort"
+        || path == "normalization/success/unit/WithOnOptionalNone";
 
     // Fails because of Windows-specific shenanigans.
     let fails_on_windows = false
@@ -572,6 +573,13 @@ fn ignore_test(variant: SpecTestKind, path: &str) -> bool {
         // TODO: origin-based header configuration not implemented
         || path == "import/success/userHeaders"
         || path == "import/success/userHeadersOverride"
+        // TODO: origin-based header configuration not implemented (v22 tests)
+        || path == "import/success/originHeaders"
+        || path == "import/success/originHeadersImport"
+        || path == "import/success/originHeadersImportFromEnv"
+        || path == "import/success/originHeadersOverride"
+        || path == "import/failure/originHeadersFromRemote"
+        || path == "import/failure/originHeadersFromRemoteENV"
         // TODO: hash-based cache retrieval
         || path == "import/success/unit/DontCacheIfHash"
         // TODO: test harness divergence - import tests should compare resolved (not normalized)

@@ -7,7 +7,7 @@ use alloc::borrow::ToOwned;
 use core::iter::FromIterator;
 
 use crate::error::DecodeError;
-use crate::operations::OpKind;
+use crate::operations::{OpKind, PathComponent};
 use crate::syntax;
 use crate::syntax::{
     Expr, ExprKind, FilePath, FilePrefix, Hash, ImportMode, ImportTarget,
@@ -547,10 +547,11 @@ fn cbor_value_to_dhall(data: &Value) -> Result<DecodedExpr, DecodeError> {
                 let labels = match labels {
                     Array(labels) => labels
                         .iter()
-                        .map(|s| match s {
-                            String(s) => Ok(Label::from(s.as_str())),
+                        .map(|item| match item {
+                            String(s) => Ok(PathComponent::Label(Label::from(s.as_str()))),
+                            U64(0) => Ok(PathComponent::DescendOptional),
                             _ => Err(DecodeError::WrongFormatError(
-                                "with".to_owned(),
+                                "with path component".to_owned(),
                             )),
                         })
                         .collect::<Result<_, _>>()?,
@@ -589,6 +590,11 @@ fn cbor_value_to_dhall(data: &Value) -> Result<DecodedExpr, DecodeError> {
                 let h = match hours { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("timezone hours".to_owned())) };
                 let m = match minutes { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("timezone minutes".to_owned())) };
                 ExprKind::Num(NumKind::TimeZoneLit(positive, h, m))
+            }
+            // showConstructor: [34, expr]
+            [U64(34), t] => {
+                let t = cbor_value_to_dhall(&t)?;
+                Op(ShowConstructor(t))
             }
             _ => {
                 return Err(DecodeError::WrongFormatError(format!(

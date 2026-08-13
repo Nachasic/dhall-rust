@@ -2,7 +2,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::string::ToString;
 use crate::builtins::Builtin;
-use crate::operations::{BinOp, OpKind};
+use crate::operations::{BinOp, OpKind, PathComponent};
 use crate::syntax::*;
 use itertools::Itertools;
 use core::fmt::{self, Display};
@@ -70,6 +70,7 @@ impl UnspannedExpr {
                 b.phase(PrintPhase::BinOp(op)),
             )),
             SomeLit(e) => SomeLit(e.phase(PrintPhase::Import)),
+            Op(ShowConstructor(e)) => Op(ShowConstructor(e.phase(PrintPhase::Import))),
             Op(OpKind::App(f, a)) => Op(OpKind::App(
                 f.phase(PrintPhase::App),
                 a.phase(PrintPhase::Import),
@@ -81,6 +82,9 @@ impl UnspannedExpr {
             }
             Op(Completion(a, b)) => {
                 Op(Completion(a.phase(Primitive), b.phase(Primitive)))
+            }
+            Op(With(a, ls, b)) => {
+                Op(With(a.phase(PrintPhase::Import), ls, b))
             }
             ExprKind::Import(a) => {
                 ExprKind::Import(a.map_ref(|x| x.phase(PrintPhase::Import)))
@@ -106,6 +110,7 @@ impl UnspannedExpr {
             | Op(BoolIf(_, _, _))
             | Op(Merge(_, _, _))
             | Op(ToMap(_, _))
+            | Op(ShowConstructor(_))
             | Annot(_, _) => phase > PrintPhase::Base,
             // Precedence is magically handled by the ordering of BinOps. This is reverse Pratt
             // parsing.
@@ -165,6 +170,16 @@ fn fmt_label(label: &Label, f: &mut fmt::Formatter) -> Result<(), fmt::Error> {
         write!(f, "{}", s)
     } else {
         write!(f, "`{}`", s)
+    }
+}
+
+/// Like `fmt_label` but allows `Some` unquoted (for `with` paths where `any-label-or-some` applies).
+fn fmt_label_or_some(label: &Label, f: &mut fmt::Formatter) -> Result<(), fmt::Error> {
+    let s = String::from(label);
+    if s == "Some" {
+        write!(f, "Some")
+    } else {
+        fmt_label(label, f)
     }
 }
 
@@ -281,8 +296,20 @@ impl<SE: Display + Clone> Display for OpKind<SE> {
                 write!(f, "{}::{}", a, b)?;
             }
             With(a, ls, b) => {
-                let ls = ls.iter().join(".");
-                write!(f, "{} with {} = {}", a, ls, b)?;
+                write!(f, "{} with ", a)?;
+                for (i, component) in ls.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ".")?;
+                    }
+                    match component {
+                        PathComponent::Label(l) => fmt_label_or_some(l, f)?,
+                        PathComponent::DescendOptional => write!(f, "?")?,
+                    }
+                }
+                write!(f, " = {}", b)?;
+            }
+            ShowConstructor(e) => {
+                write!(f, "showConstructor {}", e)?;
             }
         }
         Ok(())

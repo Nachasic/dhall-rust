@@ -1,0 +1,6 @@
+ --> 1:12
+  |
+1 | let x = NaNin x
+  |            ^---
+  |
+  = expected whitespace required before `let` or `in` keyword

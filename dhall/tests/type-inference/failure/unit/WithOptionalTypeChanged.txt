@@ -1,0 +1,6 @@
+Type error: error: WithOptionalTypeMismatch
+ --> <current file>:1:15
+  |
+1 | (None Natural) with ? = "hello"
+  |               ^^^^^^^^^^^^^^^^^ WithOptionalTypeMismatch
+  |

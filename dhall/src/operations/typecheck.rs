@@ -5,7 +5,7 @@ use hashbrown::HashMap;
 
 use crate::builtins::Builtin;
 use crate::error::{ErrorBuilder, TypeError};
-use crate::operations::{BinOp, OpKind};
+use crate::operations::{BinOp, OpKind, PathComponent};
 use crate::semantics::{
     merge_maps, mk_span_err, mkerr, Binder, Closure, Hir, HirKind, Nir,
     NirKind, Tir, TyEnv, Type,
@@ -508,25 +508,62 @@ pub fn typecheck_operation<'cx>(
             selection_val
         }
         With(record, labels, expr) => {
-            let mut record_ty = record.into_ty().into_nir();
-            let mut current = &mut record_ty;
-            // We dig through the current record type with the provided labels.
-            for label in labels {
-                if let RecordType(kts) = current.kind_mut() {
-                    // Get existing entry or insert empty record type into it.
-                    current = kts.entry(label).or_insert_with(|| {
-                        Nir::from_kind(RecordType(HashMap::new()))
-                    });
-                } else {
-                    return mk_span_err(span.clone(), "WithMustBeRecord");
+            let record_ty = record.into_ty().into_nir();
+            fn with_type<'cx>(
+                env: &TyEnv<'cx>,
+                span: &Span,
+                mut current: Nir<'cx>,
+                labels: &[PathComponent],
+                expr_ty: Nir<'cx>,
+            ) -> Result<Nir<'cx>, TypeError> {
+                use NirKind::{OptionalType, RecordType};
+                match labels.split_first() {
+                    None => Ok(expr_ty),
+                    Some((PathComponent::Label(label), rest)) => {
+                        if let RecordType(kts) = current.kind_mut() {
+                            let inner = kts.entry(label.clone()).or_insert_with(|| {
+                                Nir::from_kind(RecordType(HashMap::new()))
+                            });
+                            let new_inner = with_type(env, span, inner.clone(), rest, expr_ty)?;
+                            *inner = new_inner;
+                            Ok(current)
+                        } else {
+                            return mk_span_err(span.clone(), "WithMustBeRecord");
+                        }
+                    }
+                    Some((PathComponent::DescendOptional, rest)) => {
+                        match current.kind() {
+                            OptionalType(t) => {
+                                let inner_result = with_type(env, span, t.clone(), rest, expr_ty)?;
+                                // The spec says the result type is Optional T (the original T).
+                                // The inner_result must match T for the expression to be well-typed.
+                                if inner_result != *t {
+                                    return mk_span_err(span.clone(), "WithOptionalTypeMismatch");
+                                }
+                                Ok(current.clone())
+                            }
+                            _ => return mk_span_err(span.clone(), "WithOptionalMustBeOptional"),
+                        }
+                    }
                 }
             }
-            *current = expr.into_ty().into_nir();
 
-            Type::new_infer_universe(env, record_ty)?
+            let expr_ty = expr.into_ty().into_nir();
+            let result = with_type(env, &span, record_ty, &labels, expr_ty)?;
+            Type::new_infer_universe(env, result)?
         }
         Completion(..) => {
             unreachable!("This case should have been handled in resolution")
+        }
+        ShowConstructor(x) => {
+            let tx = x.ty().to_nir();
+            match tx.kind() {
+                NirKind::UnionType(..) => {}
+                NirKind::OptionalType(..) => {}
+                NirKind::BuiltinType(Builtin::Bool) => {}
+                _ => return span_err("ShowConstructorNotOnUnion"),
+            }
+            Type::from_builtin(cx, Builtin::Text)
         }
     })
 }

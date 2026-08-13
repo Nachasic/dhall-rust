@@ -1,0 +1,6 @@
+ --> 1:10
+  |
+1 | let x = 3let y = x in y
+  |          ^---
+  |
+  = expected whitespace required before `let` or `in` keyword

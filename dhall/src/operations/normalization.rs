@@ -3,7 +3,7 @@ use hashbrown::HashMap;
 use alloc::vec::Vec;
 use core::iter::once;
 
-use crate::operations::{BinOp, OpKind};
+use crate::operations::{BinOp, OpKind, PathComponent};
 use crate::semantics::{
     merge_maps, ret_kind, ret_nir, ret_op, ret_ref, Nir, NirKind, Ret, TextLit,
 };
@@ -308,37 +308,91 @@ pub fn normalize_operation<'cx>(opkind: OpKind<Nir<'cx>>) -> Ret<'cx> {
             )),
             _ => ret_op(ProjectionByExpr(v, t)),
         },
-        With(mut record, labels, expr) => {
-            let mut labels = labels.into_iter();
-            let mut current = &mut record;
-            // We dig through the current record with the provided labels.
-            while let RecordLit(kvs) = current.kind_mut() {
-                if let Some(label) = labels.next() {
-                    // Get existing entry or insert empty record into it.
-                    let nir = kvs.entry(label).or_insert_with(|| {
-                        Nir::from_kind(RecordLit(HashMap::new()))
-                    });
-                    // Disgusting, but the normal assignment works with -Zpolonius, so this
-                    // is safe. See https://github.com/rust-lang/rust/issues/70255 .
-                    current = unsafe { &mut *(nir as *mut _) };
-                } else {
-                    break;
+        With(record, labels, expr) => {
+            // Handle DescendOptional at the head of the path
+            let first = &labels[0];
+            match first {
+                PathComponent::DescendOptional => {
+                    let remaining: Vec<_> = labels[1..].to_vec();
+                    match record.kind() {
+                        NEOptionalLit(inner) => {
+                            let new_inner = if remaining.is_empty() {
+                                expr
+                            } else {
+                                Nir::from_partial_expr(ExprKind::Op(OpKind::With(
+                                    inner.clone(),
+                                    remaining,
+                                    expr,
+                                )))
+                            };
+                            ret_kind(NEOptionalLit(new_inner))
+                        }
+                        EmptyOptionalLit(_) => ret_nir(record),
+                        _ => ret_op(With(record, labels, expr)),
+                    }
+                }
+                PathComponent::Label(_) => {
+                    // Original record-field behavior
+                    let mut record = record;
+                    let mut labels = labels.into_iter();
+                    let mut current = &mut record;
+                    // We dig through the current record with the provided labels.
+                    while let RecordLit(kvs) = current.kind_mut() {
+                        if let Some(PathComponent::Label(label)) = labels.next() {
+                            // Get existing entry or insert empty record into it.
+                            let nir = kvs.entry(label).or_insert_with(|| {
+                                Nir::from_kind(RecordLit(HashMap::new()))
+                            });
+                            // Disgusting, but the normal assignment works with -Zpolonius, so this
+                            // is safe. See https://github.com/rust-lang/rust/issues/70255 .
+                            current = unsafe { &mut *(nir as *mut _) };
+                        } else {
+                            break;
+                        }
+                    }
+
+                    // If there are still some fields to dig through, we need to create a `with` expression
+                    // with the remaining fields.
+                    let labels: Vec<_> = labels.collect();
+                    *current = if labels.is_empty() {
+                        expr
+                    } else if matches!(labels.first(), Some(PathComponent::DescendOptional)) {
+                        // The remaining path starts with ?, which needs further normalization
+                        // (could be NEOptionalLit or EmptyOptionalLit at the current position).
+                        Nir::from_partial_expr(ExprKind::Op(OpKind::With(current.clone(), labels, expr)))
+                    } else {
+                        // Remaining path starts with a Label but current is not a record.
+                        // This is irreducible — don't re-normalize.
+                        Nir::from_kind(Op(OpKind::With(current.clone(), labels, expr)))
+                    };
+
+                    ret_nir(record)
                 }
             }
-
-            // If there are still some fields to dig through, we need to create a `with` expression
-            // with the remaining fields.
-            let labels: Vec<_> = labels.collect();
-            *current = if labels.is_empty() {
-                expr
-            } else {
-                Nir::from_kind(Op(OpKind::With(current.clone(), labels, expr)))
-            };
-
-            ret_nir(record)
         }
         Completion(..) => {
             unreachable!("This case should have been handled in resolution")
         }
+        ShowConstructor(x) => match x.kind() {
+            UnionConstructor(label, _) => {
+                ret_kind(NirKind::TextLit(TextLit::from_text(label.to_string())))
+            }
+            UnionLit(label, _, _) => {
+                ret_kind(NirKind::TextLit(TextLit::from_text(label.to_string())))
+            }
+            NEOptionalLit(_) => {
+                ret_kind(NirKind::TextLit(TextLit::from_text("Some".to_string())))
+            }
+            EmptyOptionalLit(_) => {
+                ret_kind(NirKind::TextLit(TextLit::from_text("None".to_string())))
+            }
+            Num(NumKind::Bool(true)) => {
+                ret_kind(NirKind::TextLit(TextLit::from_text("True".to_string())))
+            }
+            Num(NumKind::Bool(false)) => {
+                ret_kind(NirKind::TextLit(TextLit::from_text("False".to_string())))
+            }
+            _ => ret_op(ShowConstructor(x)),
+        },
     }
 }

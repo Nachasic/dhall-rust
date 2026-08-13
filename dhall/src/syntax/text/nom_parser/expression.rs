@@ -16,7 +16,7 @@ use super::operators::operator_expression;
 use super::structure::empty_list_literal;
 use super::errors::*;
 use crate::syntax::{Expr, ExprKind};
-use crate::operations::OpKind;
+use crate::operations::{OpKind, PathComponent};
 
 pub(super) fn let_expression(input: Input<'_>) -> ParseResult<'_, Expr> {
     let (rest, _) = keyword("let")(input)?;
@@ -34,7 +34,27 @@ pub(super) fn let_expression(input: Input<'_>) -> ParseResult<'_, Expr> {
         let (r, _) = cut(context("`=` in `let` binding", char('=')))(r)?;
         let (r, _) = ws(r)?;
         let (r, val) = cut(context("expression after `=` in `let` binding", expression))(r)?;
+        let before_ws = r;
         let (r, _) = ws(r)?;
+        // v22.0.0: require whitespace before `let`/`in` after a binding value
+        if before_ws.len() == r.len() {
+            // No whitespace consumed — check if next token is a `let` or `in` keyword
+            let frag = r.fragment;
+            let is_keyword_start = if frag.starts_with("let") {
+                !frag[3..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '/')
+            } else if frag.starts_with("in") {
+                !frag[2..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '/')
+            } else {
+                false
+            };
+            if is_keyword_start {
+                return Err(nom::Err::Failure(InputVerboseError {
+                    errors: alloc::vec![(r, nom::error::VerboseErrorKind::Context(
+                        "whitespace required before `let` or `in` keyword"
+                    ))],
+                }));
+            }
+        }
         bindings.push((name, annot, val));
         rest = r;
         if let Ok((r, _)) = keyword::<'_>("let")(rest) {
@@ -158,10 +178,10 @@ pub(super) fn with_clause(input: Input<'_>, base: Expr) -> ParseResult<'_, Expr>
     let (rest, _) = ws1(input)?;
     let (rest, _) = keyword("with")(rest)?;
     let (rest, _) = ws1(rest)?;
-    let (rest, first) = any_label_or_some(rest)?;
+    let (rest, first) = with_component(rest)?;
     let (rest, mut more) = many0(preceded(
         delimited(ws, char('.'), ws),
-        any_label_or_some,
+        with_component,
     ))(rest)?;
     let (rest, _) = ws(rest)?;
     let (rest, _) = char('=')(rest)?;
@@ -170,6 +190,23 @@ pub(super) fn with_clause(input: Input<'_>, base: Expr) -> ParseResult<'_, Expr>
     let mut labels = vec![first];
     labels.append(&mut more);
     Ok((rest, spanned(input, rest, ExprKind::Op(OpKind::With(base, labels, val)))))
+}
+
+/// Parse a with-component: either `?` (DescendOptional) or a label.
+fn with_component(input: Input<'_>) -> ParseResult<'_, PathComponent> {
+    if input.fragment.starts_with('?')
+        && !input.fragment[1..]
+            .starts_with(|c: char| c.is_alphanumeric() || c == '_')
+    {
+        let rest = Input {
+            fragment: &input.fragment[1..],
+            ..input
+        };
+        Ok((rest, PathComponent::DescendOptional))
+    } else {
+        let (rest, label) = any_label_or_some(input)?;
+        Ok((rest, PathComponent::Label(label)))
+    }
 }
 
 /// Arrow type: `A -> B` (non-dependent function type)

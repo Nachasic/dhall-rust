@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 use crate::builtins::Builtin;
 use crate::error::EncodeError;
-use crate::operations::{BinOp, OpKind};
+use crate::operations::{BinOp, OpKind, PathComponent};
 use crate::syntax::{
     self, Expr, ExprKind, FilePrefix, Hash, ImportMode, ImportTarget,
     InterpolatedTextContents, Label, NaiveDouble, Scheme, V,
@@ -238,7 +238,20 @@ impl minicbor::Encode<()> for Expr {
             }
             Op(ProjectionByExpr(x, y)) => (10u64, x, (y,)).encode(enc, ctx)?,
             Op(Completion(x, y)) => (3u64, 13u64, x, y).encode(enc, ctx)?,
-            Op(With(x, ls, y)) => (29u64, x, ls, y).encode(enc, ctx)?,
+            Op(With(x, ls, y)) => {
+                enc.array(4)?;
+                29u64.encode(enc, ctx)?;
+                x.encode(enc, ctx)?;
+                enc.array(ls.len() as u64)?;
+                for component in ls {
+                    match component {
+                        PathComponent::Label(l) => l.as_ref().encode(enc, ctx)?,
+                        PathComponent::DescendOptional => 0u64.encode(enc, ctx)?,
+                    }
+                }
+                y.encode(enc, ctx)?;
+            }
+            Op(ShowConstructor(e)) => (34u64, e).encode(enc, ctx)?,
             Import(import) => {
                 let count = 4 + match &import.location {
                     ImportTarget::Remote(url) => 3 + url.path.file_path.len(),

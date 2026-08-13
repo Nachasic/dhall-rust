@@ -35,6 +35,13 @@ pub enum BinOp {
     BoolNE,
 }
 
+/// A path component in a `with` expression.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PathComponent {
+    Label(Label),
+    DescendOptional,
+}
+
 /// Operations
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum OpKind<SubExpr> {
@@ -57,7 +64,9 @@ pub enum OpKind<SubExpr> {
     ///  `x::y`
     Completion(SubExpr, SubExpr),
     ///  `x with a.b.c = y`
-    With(SubExpr, Vec<Label>, SubExpr),
+    With(SubExpr, Vec<PathComponent>, SubExpr),
+    ///  `showConstructor x`
+    ShowConstructor(SubExpr),
 }
 
 impl<SE> OpKind<SE> {
@@ -89,6 +98,7 @@ impl<SE> OpKind<SE> {
             ProjectionByExpr(e, x) => ProjectionByExpr(expr!(e), expr!(x)),
             Completion(e, x) => Completion(expr!(e), expr!(x)),
             With(x, ls, y) => With(expr!(x), ls.clone(), expr!(y)),
+            ShowConstructor(e) => ShowConstructor(expr!(e)),
         })
     }
 

@@ -107,7 +107,7 @@ pub(super) fn completion_expression(input: Input<'_>) -> ParseResult<'_, Expr> {
     Ok((rest, expr))
 }
 
-/// Keyword-prefixed application: `Some e`, `merge x y`, `toMap x`
+/// Keyword-prefixed application: `Some e`, `merge x y`, `toMap x`, `showConstructor e`
 pub(super) fn first_application(input: Input<'_>) -> ParseResult<'_, Expr> {
     alt((
         // Some e (mandatory whitespace after Some)
@@ -116,6 +116,8 @@ pub(super) fn first_application(input: Input<'_>) -> ParseResult<'_, Expr> {
         merge_application,
         // toMap x (without type annotation)
         tomap_application,
+        // showConstructor e
+        show_constructor_application,
         import_expression,
     ))(input)
 }
@@ -125,6 +127,13 @@ pub(super) fn some_application(input: Input<'_>) -> ParseResult<'_, Expr> {
     let (rest, _) = cut(context("whitespace after `Some`", ws1))(rest)?;
     let (rest, e) = cut(context("argument to `Some`", import_expression))(rest)?;
     Ok((rest, spanned(input, rest, ExprKind::SomeLit(e))))
+}
+
+pub(super) fn show_constructor_application(input: Input<'_>) -> ParseResult<'_, Expr> {
+    let (rest, _) = keyword("showConstructor")(input)?;
+    let (rest, _) = cut(context("whitespace after `showConstructor`", ws1))(rest)?;
+    let (rest, e) = cut(context("argument to `showConstructor`", import_expression))(rest)?;
+    Ok((rest, spanned(input, rest, ExprKind::Op(OpKind::ShowConstructor(e)))))
 }
 
 pub(super) fn merge_application(input: Input<'_>) -> ParseResult<'_, Expr> {
