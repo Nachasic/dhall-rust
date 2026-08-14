@@ -379,14 +379,17 @@ impl<'cx> Closure<'cx> {
             .to_hir(venv.insert())
     }
     /// If the closure variable is free in the closure, return `None`. Otherwise, return the value
-    /// with that free variable remove.
+    /// with that free variable removed.
     pub fn remove_binder(&self) -> Option<Nir<'cx>> {
         match self {
             Closure::Closure { .. } => {
                 let v = NzVar::fresh();
-                // TODO: handle case where variable is used in closure
-                // TODO: return information about where the variable is used
-                Some(self.apply_var(v))
+                let result = self.apply_var(v);
+                if nir_contains_var(&result, v) {
+                    None
+                } else {
+                    Some(result)
+                }
             }
             Closure::ConstantClosure { body, .. } => Some(body.clone()),
         }
@@ -479,5 +482,67 @@ impl<'cx> core::fmt::Debug for Nir<'cx> {
         let mut x = fmt.debug_struct("Nir");
         x.field("kind", self.kind());
         x.finish()
+    }
+}
+
+/// Check whether a given `NzVar` appears anywhere inside a `Nir` value.
+/// Used by `Closure::remove_binder` to detect dependent return types.
+fn nir_contains_var<'cx>(nir: &Nir<'cx>, var: NzVar) -> bool {
+    match nir.kind() {
+        NirKind::Var(v) => *v == var,
+        NirKind::Const(_) | NirKind::Num(_) | NirKind::BuiltinType(_) => false,
+        NirKind::LamClosure { annot, closure, .. }
+        | NirKind::PiClosure { annot, closure, .. } => {
+            if nir_contains_var(annot, var) {
+                return true;
+            }
+            let fresh = NzVar::fresh();
+            nir_contains_var(&closure.apply_var(fresh), var)
+        }
+        NirKind::AppliedBuiltin(closure) => {
+            closure.args().iter().any(|a| nir_contains_var(a, var))
+        }
+        NirKind::OptionalType(t)
+        | NirKind::EmptyOptionalLit(t)
+        | NirKind::NEOptionalLit(t)
+        | NirKind::EmptyListLit(t)
+        | NirKind::ListType(t)
+        | NirKind::Assert(t) => nir_contains_var(t, var),
+        NirKind::NEListLit(elts) => elts.iter().any(|e| nir_contains_var(e, var)),
+        NirKind::TextLit(lit) => lit.iter().any(|c| match c {
+            InterpolatedTextContents::Text(_) => false,
+            InterpolatedTextContents::Expr(e) => nir_contains_var(e, var),
+        }),
+        NirKind::RecordLit(kvs) => kvs.values().any(|v| nir_contains_var(v, var)),
+        NirKind::RecordType(kts) => kts.values().any(|v| nir_contains_var(v, var)),
+        NirKind::UnionType(kts) => kts.values().any(|v| {
+            v.as_ref().map_or(false, |t| nir_contains_var(t, var))
+        }),
+        NirKind::UnionConstructor(_, kts) => kts.values().any(|v| {
+            v.as_ref().map_or(false, |t| nir_contains_var(t, var))
+        }),
+        NirKind::UnionLit(_, val, kts) => {
+            nir_contains_var(val, var)
+                || kts.values().any(|v| {
+                    v.as_ref().map_or(false, |t| nir_contains_var(t, var))
+                })
+        }
+        NirKind::Equivalence(x, y) => {
+            nir_contains_var(x, var) || nir_contains_var(y, var)
+        }
+        NirKind::Op(op) => {
+            let mut found = false;
+            op.map_ref(|sub| {
+                if nir_contains_var(sub, var) {
+                    found = true;
+                }
+                sub.clone()
+            });
+            found
+        }
+        NirKind::CustomBuiltinScope(_, _) => false,
+        NirKind::ScopedCustomBuiltin(_, _, _, args) => {
+            args.iter().any(|a| nir_contains_var(a, var))
+        }
     }
 }

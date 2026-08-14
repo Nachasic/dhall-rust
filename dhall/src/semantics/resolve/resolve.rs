@@ -391,8 +391,18 @@ fn fetch_import<'cx>(
     let request_headers = merge_headers(&inline_headers, &origin_headers);
 
     // If the import is in the in-memory cache return the cached contents.
-    // Otherwise fetch the import.
-    let res_id = if let Some(res_id) = env.get_from_mem_cache(&location) {
+    // If the import is in the in-memory cache return the cached contents.
+    // Skip mem_cache for hash-protected imports — they must use the content-addressed store.
+    let res_id = if import.hash.is_none() {
+        if let Some(res_id) = env.get_from_mem_cache(&location) {
+            Some(res_id)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let res_id = if let Some(res_id) = res_id {
         res_id
     } else {
         let res = env.with_cycle_detection(location.clone(), |env| {

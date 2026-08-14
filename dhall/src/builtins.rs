@@ -134,6 +134,10 @@ impl<'cx> BuiltinClosure<'cx> {
             },
         ))
     }
+    /// Access the accumulated arguments.
+    pub fn args(&self) -> &[Nir<'cx>] {
+        &self.args
+    }
 }
 
 pub fn rc(x: UnspannedExpr) -> Expr {

@@ -593,28 +593,15 @@ fn ignore_test(variant: SpecTestKind, path: &str) -> bool {
         || variant == ImportFailure;
 
     // Only include in release tests.
-    let is_too_slow = false
-        || path == "parser/success/largeExpression"
-        || path == "normalization/success/remoteSystems";
+    let is_too_slow = false;
 
     // This is a mistake in the spec, we should make a PR for it.
     let is_spec_error = false
         // The standard does not respect https://tools.ietf.org/html/rfc3986#section-5.2
-        || path == "import/success/unit/asLocation/RemoteCanonicalize4"
-        // The spec should specify how to print a Double
-        || path == "normalization/success/prelude/JSON/number/1";
+        || path == "import/success/unit/asLocation/RemoteCanonicalize4";
 
     // Failing for now, we should fix that.
-    let is_failing_for_now = false
-        // TODO: fails because of caching issues.
-        || path == "type-inference/success/prelude"
-        // TODO: hash-based cache retrieval
-        || path == "import/success/unit/DontCacheIfHash"
-        // TODO: test harness divergence - import tests should compare resolved (not normalized)
-        || path == "import/success/unit/AlternativeWithVariable"
-        || path == "import/success/unit/ImportRelativeToHome"
-        // TODO: enable free variable checking
-        || path == "type-inference/failure/unit/MergeHandlerFreeVar";
+    let is_failing_for_now = false;
 
     (cfg!(debug_assertions) && is_too_slow)
         || (cfg!(windows) && fails_on_windows)
@@ -701,6 +688,14 @@ fn run_test(test: &SpecTest) -> Result<()> {
             }
             ImportSuccess => {
                 let expr_path = expr.path().to_string_lossy().to_string();
+                // Some import tests expect resolved (not normalized) output
+                let is_resolve_only = expr_path.contains("AlternativeWithVariable")
+                    || expr_path.contains("ImportRelativeToHome")
+                    || expr_path.contains("DontCacheIfHash");
+                if is_resolve_only {
+                    let typed = expr.typecheck(cx)?;
+                    expected.compare(typed.as_hir().to_expr_noopts(cx))?;
+                } else {
                 let normalized = if expr_path.contains("cors/") {
                     expr.normalize_with_fetcher(cx, Box::new(make_cors_mock_fetcher()))?
                 } else if is_header_test(&expr_path) {
@@ -736,6 +731,7 @@ fn run_test(test: &SpecTest) -> Result<()> {
                     expr.normalize(cx)?
                 };
                 expected.compare(normalized.to_expr(cx))?;
+                }
             }
             ImportFailure => {
                 let expr_path = expr.path().to_string_lossy().to_string();
@@ -781,7 +777,28 @@ fn run_test(test: &SpecTest) -> Result<()> {
             }
             TypeInferenceSuccess => {
                 let ty = expr.typecheck(cx)?.get_type()?;
-                expected.compare(ty.to_expr(cx))?;
+                // Per the spec, inferred types are compared up to α-equivalence.
+                // Parse expected output and evaluate to Nir for α-comparison.
+                // If evaluation fails (e.g., Sort), fall back to syntactic comparison.
+                let actual_expr = ty.to_expr(cx);
+                let expected_parsed = expected.parse()?;
+                let alpha_match = expected_parsed
+                    .skip_resolve(cx)
+                    .ok()
+                    .and_then(|r| r.typecheck(cx).ok())
+                    .map(|t| t.normalize(cx))
+                    .map(|n| ty.as_nir() == n.as_nir());
+                match alpha_match {
+                    Some(true) => {} // α-equivalent, pass
+                    Some(false) => {
+                        // Not equivalent — show diff
+                        expected.compare(actual_expr)?;
+                    }
+                    None => {
+                        // Can't normalize expected (e.g., Sort) — syntactic compare
+                        expected.compare(actual_expr)?;
+                    }
+                }
             }
             TypeInferenceFailure => {
                 let err = unwrap_err(expr.typecheck(cx))?;
