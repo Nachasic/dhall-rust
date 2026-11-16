@@ -11,6 +11,7 @@ pub mod conv;
 pub mod fetcher;
 pub mod mock_fetcher;
 pub mod parse;
+pub mod ir;
 
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
@@ -39,6 +40,7 @@ pub mod types {
     pub use crate::conv::{DhallType, FromNir, IntoNir, NirExt, NirRecord, NirRecordBuilder};
     pub use crate::fetcher::{DefaultFetcher, FallbackFetcher};
     pub use crate::Lazy;
+    pub use crate::ir::*;
 }
 
 // ── Engine ───────────────────────────────────────────────────────────
