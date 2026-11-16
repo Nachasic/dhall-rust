@@ -3,4 +3,5 @@ resolver = "2"
 members = [
     "dhall",
     "dhall_engine",
+    "dhall_derive",
 ]

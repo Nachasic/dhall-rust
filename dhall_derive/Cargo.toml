@@ -1,0 +1,14 @@
+[package]
+name = "derive_dhall"
+version = "0.0.0"
+publish = false
+authors = ["Alex Culliere <nachasic@gmail.com>"]
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn = "3.0.10"
+quote = "1.0.47"
+dhall_engine = { path = "../dhall_engine" }
+proc-macro2 = "1.0.107"
