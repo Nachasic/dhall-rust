@@ -1,6 +1,7 @@
 [package]
 name = "dhall_types"
 version = "0.0.0"
+edition = "2021"
 publish = false
 authors = ["Alex Culliere <nachasic@gmail.com>"]
 
