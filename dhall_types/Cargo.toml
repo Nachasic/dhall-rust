@@ -1,0 +1,10 @@
+[package]
+name = "dhall_types"
+version = "0.0.0"
+publish = false
+authors = ["Alex Culliere <nachasic@gmail.com>"]
+
+[dependencies]
+dhall = { path = "../dhall", default-features = false }
+hashbrown = "0.14"
+itertools = { version = "0.10.3", default-features = false, features = ["use_alloc"] }

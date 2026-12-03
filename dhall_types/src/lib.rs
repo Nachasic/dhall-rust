@@ -30,6 +30,9 @@
 //!     }
 //! }
 //! ```
+extern crate alloc;
+extern crate hashbrown;
+extern crate dhall; 
 
 use alloc::string::String;
 

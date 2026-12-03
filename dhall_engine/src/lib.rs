@@ -6,8 +6,8 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 
 extern crate alloc;
+extern crate dhall_types;
 
-pub mod conv;
 pub mod fetcher;
 pub mod mock_fetcher;
 pub mod parse;

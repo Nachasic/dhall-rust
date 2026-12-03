@@ -201,16 +201,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "derive_dhall"
-version = "0.0.0"
-dependencies = [
- "dhall_engine",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
 name = "dhall"
 version = "0.13.0"
 dependencies = [
@@ -235,15 +225,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "dhall_derive"
+version = "0.0.0"
+dependencies = [
+ "dhall_types",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "dhall_engine"
 version = "0.1.0"
 dependencies = [
  "dhall",
+ "dhall_types",
  "hashbrown 0.14.5",
  "home",
  "itertools",
  "reqwest",
  "url",
+]
+
+[[package]]
+name = "dhall_types"
+version = "0.0.0"
+dependencies = [
+ "dhall",
+ "hashbrown 0.14.5",
+ "itertools",
 ]
 
 [[package]]
