@@ -1,5 +1,6 @@
 [package]
-name = "derive_dhall"
+name = "dhall_derive"
+edition = "2021"
 version = "0.0.0"
 publish = false
 authors = ["Alex Culliere <nachasic@gmail.com>"]
@@ -10,5 +11,5 @@ proc-macro = true
 [dependencies]
 syn = "3.0.10"
 quote = "1.0.47"
-dhall_engine = { path = "../dhall_engine" }
+dhall_types = { path = "../dhall_types" }
 proc-macro2 = "1.0.107"

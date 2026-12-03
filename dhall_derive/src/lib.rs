@@ -1,7 +1,7 @@
 extern crate proc_macro;
 extern crate syn;
 extern crate quote;
-extern crate dhall_engine;
+extern crate dhall_types;
 extern crate proc_macro2;
 
 use proc_macro::{TokenStream, Literal};
@@ -17,31 +17,28 @@ use syn::{
     DataUnion
 };
 use quote::quote;
-use dhall_engine::{
-    ir::*,
-    conv::*,
-};
+use dhall_types::*;
 
-fn handle_struct_unit(name: &Ident) -> proc_macro2::TokenStream {
+fn dhall_type_for_struct_unit(name: &Ident) -> proc_macro2::TokenStream {
     quote! {
         impl DhallType for #name {
-            fn dhall_dype() -> String {
+            fn dhall_type() -> String {
                 format!("{} : Type = {{}}", stringify!(#name))
             }
         }
     }
 }
 
-fn handle_struct_named(name: &Ident, fields: &FieldsNamed) -> proc_macro2::TokenStream {
+fn dhall_type_for_struct_named(name: &Ident, fields: &FieldsNamed) -> proc_macro2::TokenStream {
     let fields_processed = fields.named.iter().map( |field| {
         let field_name = &field.ident;
         let ty = &field.ty;
 
-        quote! { format!("{} : {}", stringify!(#field_name), #ty::dhall_dype()) }
+        quote! { format!("{} : {}", stringify!(#field_name), #ty::dhall_type()) }
     } );
     quote! {
         impl DhallType for #name {
-            fn dhall_dype() -> String {
+            fn dhall_type() -> String {
                 let fields = vec![ #(#fields_processed),* ];
                 format!("{} : Type = {{ {} }}", stringify!(#name), fields.join(", "))
             }
@@ -57,17 +54,17 @@ fn handle_union(name: &Ident, data: &DataUnion) -> proc_macro2::TokenStream {
     unimplemented!()
 }
 
-#[proc_macro_derive(Dhall)]
-pub fn derive_dhall(input: TokenStream) -> TokenStream {
+#[proc_macro_derive(DhallType)]
+pub fn derive_dhall_type(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     let name = &input.ident;
     let name_literal = Literal::string(&name.to_string());
 
-    let derived = match &input.data {
+    TokenStream::from(match &input.data {
         Data::Struct(data_struct) => {
             match &data_struct.fields {
-                Fields::Unit => handle_struct_unit(name),
-                Fields::Named(fields) => handle_struct_named(name, fields),
+                Fields::Unit => dhall_type_for_struct_unit(name),
+                Fields::Named(fields) => dhall_type_for_struct_named(name, fields),
                 Fields::Unnamed(_) => unimplemented!()
             }
         }
@@ -77,8 +74,5 @@ pub fn derive_dhall(input: TokenStream) -> TokenStream {
         Data::Union(data_union) => {
             handle_union(name, data_union)
         }
-    };
-
-    TokenStream::from(quote! {
     })
 }
