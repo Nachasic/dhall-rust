@@ -4,7 +4,7 @@ extern crate quote;
 extern crate dhall_types;
 extern crate proc_macro2;
 
-use proc_macro::{TokenStream, Literal};
+use proc_macro::{TokenStream};
 use syn::{
     parse_macro_input,
     Data,
@@ -12,35 +12,38 @@ use syn::{
     Ident,
     Fields,
     FieldsNamed,
-    FieldsUnnamed,
     DataEnum,
     DataUnion
 };
 use quote::quote;
-use dhall_types::*;
 
 fn dhall_type_for_struct_unit(name: &Ident) -> proc_macro2::TokenStream {
+    let name_str = name.to_string();
+
     quote! {
-        impl DhallType for #name {
-            fn dhall_type() -> String {
-                format!("{} : Type = {{}}", stringify!(#name))
+        impl ::dhall_types::DhallType for #name {
+            fn dhall_type() -> ::dhall_types::__private::string::String {
+                ::dhall_types::__private::format!("{} : Type = {{}}", #name_str)
             }
         }
     }
 }
 
 fn dhall_type_for_struct_named(name: &Ident, fields: &FieldsNamed) -> proc_macro2::TokenStream {
+    let name_str = name.to_string();
     let fields_processed = fields.named.iter().map( |field| {
-        let field_name = &field.ident;
+        // Field identifiers are always safe to unwrap inside named structs
+        let field_name = &field.ident.clone().unwrap();
+        let field_name_str = field_name.to_string();
         let ty = &field.ty;
 
-        quote! { format!("{} : {}", stringify!(#field_name), #ty::dhall_type()) }
+        quote! { ::dhall_types::__private::format!("{} : {}", #field_name_str, <#ty as ::dhall_types::DhallType>::dhall_type()) }
     } );
     quote! {
-        impl DhallType for #name {
-            fn dhall_type() -> String {
-                let fields = vec![ #(#fields_processed),* ];
-                format!("{} : Type = {{ {} }}", stringify!(#name), fields.join(", "))
+        impl ::dhall_types::DhallType for #name {
+            fn dhall_type() -> ::dhall_types::__private::string::String {
+                let fields = ::dhall_types::__private::vec![ #(#fields_processed),* ];
+                ::dhall_types::__private::format!("{} : Type = {{ {} }}", #name_str, fields.join(", "))
             }
         }
     }
@@ -58,7 +61,6 @@ fn handle_union(name: &Ident, data: &DataUnion) -> proc_macro2::TokenStream {
 pub fn derive_dhall_type(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     let name = &input.ident;
-    let name_literal = Literal::string(&name.to_string());
 
     TokenStream::from(match &input.data {
         Data::Struct(data_struct) => {
