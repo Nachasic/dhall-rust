@@ -25,6 +25,7 @@ pub mod syntax;
 pub mod utils;
 
 use alloc::boxed::Box;
+use alloc::string::String;
 
 use crate::error::{Error, TypeError};
 use crate::semantics::parse;

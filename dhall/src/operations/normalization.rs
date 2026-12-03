@@ -1,6 +1,6 @@
 use itertools::Itertools;
 use hashbrown::HashMap;
-use alloc::vec::Vec;
+use alloc::{vec::Vec, string::ToString};
 use core::iter::once;
 
 use crate::operations::{BinOp, OpKind, PathComponent};

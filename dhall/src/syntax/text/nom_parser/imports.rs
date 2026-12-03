@@ -1,5 +1,7 @@
-use alloc::string::String;
-use alloc::vec;
+use alloc::{string::String,
+    vec,
+    borrow::ToOwned,
+};
 use nom::{branch::alt, bytes::complete::{tag, take_while, take_while1},
     character::complete::char,
     combinator::{cut, map, opt, value},

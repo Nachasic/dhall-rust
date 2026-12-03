@@ -1,7 +1,10 @@
-use alloc::format;
-use alloc::rc::Rc;
-use alloc::string::String;
-use alloc::vec::Vec;
+use alloc::{
+    rc::Rc,
+    string::String,
+    vec,
+    vec::Vec,
+    format
+};
 use nom::{branch::alt, bytes::complete::tag,
     character::complete::char,
     combinator::{cut, opt},
@@ -49,7 +52,7 @@ pub(super) fn let_expression(input: Input<'_>) -> ParseResult<'_, Expr> {
             };
             if is_keyword_start {
                 return Err(nom::Err::Failure(InputVerboseError {
-                    errors: alloc::vec![(r, nom::error::VerboseErrorKind::Context(
+                    errors: vec![(r, nom::error::VerboseErrorKind::Context(
                         "whitespace required before `let` or `in` keyword"
                     ))],
                 }));
