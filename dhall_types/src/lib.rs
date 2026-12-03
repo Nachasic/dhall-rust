@@ -30,12 +30,12 @@
 //!     }
 //! }
 //! ```
+#![no_std]
 extern crate alloc;
 extern crate hashbrown;
 extern crate dhall; 
 
 use alloc::string::String;
-
 use hashbrown::HashMap;
 
 use dhall::semantics::{Nir, NirKind};
@@ -224,4 +224,17 @@ impl<'cx> NirRecordBuilder<'cx> {
 
 impl<'cx> Default for NirRecordBuilder<'cx> {
     fn default() -> Self { Self::new() }
+}
+
+// -- Private type export module for procmacro
+#[doc(hidden)]
+pub mod __private {
+    // pub use alloc::string::String;
+    pub use alloc::{
+        string,
+        format,
+        vec,
+        vec::Vec,
+    };
+    pub use hashbrown::HashMap;
 }
