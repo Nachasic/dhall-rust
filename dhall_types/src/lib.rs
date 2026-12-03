@@ -32,8 +32,8 @@
 //! ```
 #![no_std]
 extern crate alloc;
+extern crate dhall;
 extern crate hashbrown;
-extern crate dhall; 
 
 use alloc::string::String;
 use hashbrown::HashMap;
@@ -89,7 +89,9 @@ impl<'cx> NirExt<'cx> for Nir<'cx> {
 // --- String / Text ---
 
 impl DhallType for String {
-    fn dhall_type() -> String { "Text".into() }
+    fn dhall_type() -> String {
+        "Text".into()
+    }
 }
 
 impl FromNir for String {
@@ -102,17 +104,23 @@ impl FromNir for String {
 }
 
 impl IntoNir for String {
-    fn into_nir<'cx>(self) -> Nir<'cx> { Nir::from_text(self) }
+    fn into_nir<'cx>(self) -> Nir<'cx> {
+        Nir::from_text(self)
+    }
 }
 
 impl IntoNir for &str {
-    fn into_nir<'cx>(self) -> Nir<'cx> { Nir::from_text(self) }
+    fn into_nir<'cx>(self) -> Nir<'cx> {
+        Nir::from_text(self)
+    }
 }
 
 // --- bool ---
 
 impl DhallType for bool {
-    fn dhall_type() -> String { "Bool".into() }
+    fn dhall_type() -> String {
+        "Bool".into()
+    }
 }
 
 impl FromNir for bool {
@@ -133,7 +141,9 @@ impl IntoNir for bool {
 // --- u64 / Natural ---
 
 impl DhallType for u64 {
-    fn dhall_type() -> String { "Natural".into() }
+    fn dhall_type() -> String {
+        "Natural".into()
+    }
 }
 
 impl FromNir for u64 {
@@ -154,7 +164,9 @@ impl IntoNir for u64 {
 // --- i64 / Integer ---
 
 impl DhallType for i64 {
-    fn dhall_type() -> String { "Integer".into() }
+    fn dhall_type() -> String {
+        "Integer".into()
+    }
 }
 
 impl FromNir for i64 {
@@ -175,7 +187,9 @@ impl IntoNir for i64 {
 // --- f64 / Double ---
 
 impl DhallType for f64 {
-    fn dhall_type() -> String { "Double".into() }
+    fn dhall_type() -> String {
+        "Double".into()
+    }
 }
 
 impl FromNir for f64 {
@@ -209,7 +223,9 @@ pub struct NirRecordBuilder<'cx> {
 
 impl<'cx> NirRecordBuilder<'cx> {
     pub fn new() -> Self {
-        Self { fields: HashMap::new() }
+        Self {
+            fields: HashMap::new(),
+        }
     }
 
     pub fn field(mut self, key: &str, value: impl IntoNir) -> Self {
@@ -223,18 +239,15 @@ impl<'cx> NirRecordBuilder<'cx> {
 }
 
 impl<'cx> Default for NirRecordBuilder<'cx> {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 // -- Private type export module for procmacro
 #[doc(hidden)]
 pub mod __private {
     // pub use alloc::string::String;
-    pub use alloc::{
-        string,
-        format,
-        vec,
-        vec::Vec,
-    };
+    pub use alloc::{format, string, vec, vec::Vec};
     pub use hashbrown::HashMap;
 }

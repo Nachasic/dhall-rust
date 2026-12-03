@@ -21,13 +21,19 @@ impl ImportFetcher for InMemoryFetcher {
         }
     }
 
-    fn fetch(&self, location: &ImportLocation, _mode: ImportMode, _request_headers: &[(String, String)]) -> Result<ImportResponse, dhall::error::Error> {
+    fn fetch(
+        &self,
+        location: &ImportLocation,
+        _mode: ImportMode,
+        _request_headers: &[(String, String)],
+    ) -> Result<ImportResponse, dhall::error::Error> {
         match location.kind() {
-            ImportLocationKind::Local(path) => {
-                self.0.get(path).cloned()
-                    .map(ImportResponse::text)
-                    .ok_or_else(|| dhall::error::ImportError::Missing.into())
-            }
+            ImportLocationKind::Local(path) => self
+                .0
+                .get(path)
+                .cloned()
+                .map(ImportResponse::text)
+                .ok_or_else(|| dhall::error::ImportError::Missing.into()),
             _ => Err(dhall::error::ImportError::Missing.into()),
         }
     }

@@ -1,19 +1,22 @@
 use alloc::borrow::Cow;
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use alloc::boxed::Box;
 
 use crate::builtins::Builtin;
 use crate::error::ErrorBuilder;
 use crate::error::{Error, ImportError};
 use crate::operations::{BinOp, OpKind};
-use crate::semantics::{mkerr, Hir, HirKind, ImportContent, ImportEnv, ImportFetcher, NameEnv, Nir, NoImports, Type};
+use crate::semantics::{
+    mkerr, Hir, HirKind, ImportContent, ImportEnv, ImportFetcher, NameEnv, Nir,
+    NoImports, Type,
+};
 use crate::syntax;
 use crate::syntax::{
-    Expr, ExprKind, FilePath, ImportMode, ImportTarget, Span,
-    UnspannedExpr, URL,
+    Expr, ExprKind, FilePath, ImportMode, ImportTarget, Span, UnspannedExpr,
+    URL,
 };
 use crate::{
     Ctxt, ImportAlternativeId, ImportId, ImportResultId, Parsed, Resolved,
@@ -113,8 +116,12 @@ pub struct ImportLocation {
 }
 
 impl ImportLocation {
-    pub fn kind(&self) -> &ImportLocationKind { &self.kind }
-    pub fn mode(&self) -> ImportMode { self.mode }
+    pub fn kind(&self) -> &ImportLocationKind {
+        &self.kind
+    }
+    pub fn mode(&self) -> ImportMode {
+        self.mode
+    }
 
     /// Create an import location from a kind and mode.
     pub fn new(kind: ImportLocationKind, mode: ImportMode) -> Self {
@@ -123,7 +130,10 @@ impl ImportLocation {
 
     /// Create a local file import location.
     pub fn local(path: LocalPath, mode: ImportMode) -> Self {
-        ImportLocation { kind: ImportLocationKind::Local(path), mode }
+        ImportLocation {
+            kind: ImportLocationKind::Local(path),
+            mode,
+        }
     }
 
     pub fn dhall_code_of_unknown_origin() -> Self {
@@ -158,9 +168,13 @@ impl core::fmt::Display for ImportLocation {
         match &self.kind {
             ImportLocationKind::Local(path) => {
                 #[cfg(feature = "std")]
-                { write!(f, "{}", path.display()) }
+                {
+                    write!(f, "{}", path.display())
+                }
                 #[cfg(not(feature = "std"))]
-                { write!(f, "{}", path) }
+                {
+                    write!(f, "{}", path)
+                }
             }
             #[cfg(not(target_arch = "wasm32"))]
             ImportLocationKind::Remote(url) => write!(f, "{}", url),
@@ -278,7 +292,9 @@ fn desugar(expr: &Expr) -> Cow<'_, Expr> {
 /// Extract key-value pairs from a normalized Dhall header expression.
 /// Expects: `List { mapKey : Text, mapValue : Text }`
 /// Returns: Vec of (header_name, header_value)
-fn extract_headers_from_nir<'cx>(nir: &Nir<'cx>) -> Result<Vec<(String, String)>, Error> {
+fn extract_headers_from_nir<'cx>(
+    nir: &Nir<'cx>,
+) -> Result<Vec<(String, String)>, Error> {
     use crate::semantics::NirKind;
     let mut headers = Vec::new();
     match nir.kind() {
@@ -287,13 +303,15 @@ fn extract_headers_from_nir<'cx>(nir: &Nir<'cx>) -> Result<Vec<(String, String)>
             for elem in elems {
                 match elem.kind() {
                     NirKind::RecordLit(fields) => {
-                        let key = fields.get("mapKey")
+                        let key = fields
+                            .get("mapKey")
                             .and_then(|v| match v.kind() {
                                 NirKind::TextLit(t) => Some(t.as_text()?),
                                 _ => None,
                             })
                             .ok_or_else(|| Error::from(ImportError::Missing))?;
-                        let value = fields.get("mapValue")
+                        let value = fields
+                            .get("mapValue")
                             .and_then(|v| match v.kind() {
                                 NirKind::TextLit(t) => Some(t.as_text()?),
                                 _ => None,
@@ -414,25 +432,39 @@ fn fetch_import<'cx>(
                         .typecheck(cx)?
                 }
                 _ => {
-                    let response = env.fetcher().fetch(&location, location.mode, &request_headers)?;
+                    let response = env.fetcher().fetch(
+                        &location,
+                        location.mode,
+                        &request_headers,
+                    )?;
                     // CORS check: verify child's headers allow this cross-origin import
-                    cors_compliant(&base_location, &location, &response.headers)?;
+                    cors_compliant(
+                        &base_location,
+                        &location,
+                        &response.headers,
+                    )?;
 
                     // For header forwarding: set the parent headers on the env
                     // so child imports from same origin can inherit them.
                     let prev_headers = env.take_parent_headers();
                     // Determine headers to forward: only for same-origin child imports
-                    env.set_parent_headers(location.clone(), request_headers.clone());
+                    env.set_parent_headers(
+                        location.clone(),
+                        request_headers.clone(),
+                    );
 
                     let result = match location.mode {
                         ImportMode::Code => {
                             let source = match response.content {
                                 ImportContent::Text(s) => s,
-                                ImportContent::Bytes(_) => return Err(ImportError::Missing.into()),
+                                ImportContent::Bytes(_) => {
+                                    return Err(ImportError::Missing.into())
+                                }
                             };
                             let expr = crate::syntax::parse_expr(&source)?;
                             let parsed = Parsed(expr, location.clone());
-                            let typed = resolve_with_env(env, parsed)?.typecheck(cx)?;
+                            let typed =
+                                resolve_with_env(env, parsed)?.typecheck(cx)?;
                             Typed {
                                 hir: typed.normalize(cx).to_hir(),
                                 ty: typed.ty,
@@ -442,11 +474,15 @@ fn fetch_import<'cx>(
                             let source = match response.content {
                                 ImportContent::Text(s) => s,
                                 ImportContent::Bytes(b) => String::from_utf8(b)
-                                    .map_err(|_| Error::from(ImportError::Missing))?,
+                                    .map_err(|_| {
+                                        Error::from(ImportError::Missing)
+                                    })?,
                             };
                             Typed {
                                 hir: Hir::new(
-                                    HirKind::Expr(ExprKind::TextLit(source.into())),
+                                    HirKind::Expr(ExprKind::TextLit(
+                                        source.into(),
+                                    )),
                                     span.clone(),
                                 ),
                                 ty: Type::from_builtin(cx, Builtin::Text),
@@ -459,7 +495,9 @@ fn fetch_import<'cx>(
                             };
                             Typed {
                                 hir: Hir::new(
-                                    HirKind::Expr(ExprKind::Num(crate::syntax::NumKind::BytesLit(bytes))),
+                                    HirKind::Expr(ExprKind::Num(
+                                        crate::syntax::NumKind::BytesLit(bytes),
+                                    )),
                                     span.clone(),
                                 ),
                                 ty: Type::from_builtin(cx, Builtin::Bytes),
@@ -483,7 +521,8 @@ fn fetch_import<'cx>(
                     ErrorBuilder::new("import failed")
                         .span_err(span.clone(), e.to_string())
                         .format(),
-                ).unwrap_err();
+                )
+                .unwrap_err();
                 let mut wrapped = Error::from(type_err);
                 if recoverable {
                     wrapped.set_recoverable(true);
@@ -519,7 +558,10 @@ fn merge_headers(
     let mut merged: Vec<(String, String)> = inline.to_vec();
     for (ok, ov) in origin {
         let lower_ok = ok.to_lowercase();
-        if let Some(pos) = merged.iter().position(|(k, _)| k.to_lowercase() == lower_ok) {
+        if let Some(pos) = merged
+            .iter()
+            .position(|(k, _)| k.to_lowercase() == lower_ok)
+        {
             merged[pos] = (ok.clone(), ov.clone());
         } else {
             merged.push((ok.clone(), ov.clone()));
@@ -681,7 +723,11 @@ pub fn resolve_with_fetcher_and_origin_headers<'cx>(
     fetcher: Box<dyn ImportFetcher>,
     origin_headers: crate::semantics::OriginHeadersMap,
 ) -> Result<Resolved<'cx>, Error> {
-    parsed.resolve_with_env(&mut ImportEnv::new_with_origin_headers(cx, fetcher, origin_headers))
+    parsed.resolve_with_env(&mut ImportEnv::new_with_origin_headers(
+        cx,
+        fetcher,
+        origin_headers,
+    ))
 }
 
 /// Resolve using a custom fetcher and a raw DHALL_HEADERS string for lazy origin headers.
@@ -691,7 +737,11 @@ pub fn resolve_with_fetcher_and_raw_origin_headers<'cx>(
     fetcher: Box<dyn ImportFetcher>,
     raw_headers: String,
 ) -> Result<Resolved<'cx>, Error> {
-    parsed.resolve_with_env(&mut ImportEnv::new_with_raw_origin_headers(cx, fetcher, raw_headers))
+    parsed.resolve_with_env(&mut ImportEnv::new_with_raw_origin_headers(
+        cx,
+        fetcher,
+        raw_headers,
+    ))
 }
 
 /// Resolve with extra names and a custom fetcher.

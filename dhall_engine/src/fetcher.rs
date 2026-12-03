@@ -28,17 +28,26 @@ pub struct FallbackFetcher<A, B> {
     pub fallback: B,
 }
 
-impl<A: ImportFetcher, B: ImportFetcher> ImportFetcher for FallbackFetcher<A, B> {
+impl<A: ImportFetcher, B: ImportFetcher> ImportFetcher
+    for FallbackFetcher<A, B>
+{
     fn chain(
         &self,
         base: &ImportLocation,
         import: &Import,
     ) -> Result<ImportLocation, Error> {
-        self.primary.chain(base, import)
+        self.primary
+            .chain(base, import)
             .or_else(|_| self.fallback.chain(base, import))
     }
-    fn fetch(&self, location: &ImportLocation, mode: ImportMode, request_headers: &[(String, String)]) -> Result<ImportResponse, Error> {
-        self.primary.fetch(location, mode, request_headers)
+    fn fetch(
+        &self,
+        location: &ImportLocation,
+        mode: ImportMode,
+        request_headers: &[(String, String)],
+    ) -> Result<ImportResponse, Error> {
+        self.primary
+            .fetch(location, mode, request_headers)
             .or_else(|_| self.fallback.fetch(location, mode, request_headers))
     }
 }
@@ -87,9 +96,16 @@ impl ImportFetcher for DefaultFetcher {
         Ok(ImportLocation::new(kind, import.mode))
     }
 
-    fn fetch(&self, location: &ImportLocation, mode: ImportMode, request_headers: &[(String, String)]) -> Result<ImportResponse, Error> {
+    fn fetch(
+        &self,
+        location: &ImportLocation,
+        mode: ImportMode,
+        request_headers: &[(String, String)],
+    ) -> Result<ImportResponse, Error> {
         match mode {
-            ImportMode::RawBytes => fetch_bytes(location.kind(), request_headers),
+            ImportMode::RawBytes => {
+                fetch_bytes(location.kind(), request_headers)
+            }
             _ => fetch_text(location.kind(), request_headers),
         }
     }
@@ -109,8 +125,9 @@ fn chain_local(
                 ImportLocationKind::Local(path) => {
                     path.parent().unwrap().to_owned()
                 }
-                ImportLocationKind::Env(..)
-                | ImportLocationKind::Missing => std::env::current_dir()?,
+                ImportLocationKind::Env(..) | ImportLocationKind::Missing => {
+                    std::env::current_dir()?
+                }
                 _ => unreachable!(),
             };
             let mut dir: Vec<String> = dir
@@ -170,7 +187,9 @@ fn chain_local(
 }
 
 #[cfg(feature = "std")]
-pub(crate) fn resolve_home(path: impl AsRef<std::path::Path>) -> Result<PathBuf, Error> {
+pub(crate) fn resolve_home(
+    path: impl AsRef<std::path::Path>,
+) -> Result<PathBuf, Error> {
     let mut f = PathBuf::new();
     match path.as_ref().strip_prefix("~") {
         Ok(rest) => {
@@ -187,32 +206,41 @@ pub(crate) fn resolve_home(path: impl AsRef<std::path::Path>) -> Result<PathBuf,
 }
 
 #[cfg(feature = "std")]
-fn fetch_text(kind: &ImportLocationKind, request_headers: &[(String, String)]) -> Result<ImportResponse, Error> {
+fn fetch_text(
+    kind: &ImportLocationKind,
+    request_headers: &[(String, String)],
+) -> Result<ImportResponse, Error> {
     Ok(match kind {
         ImportLocationKind::Local(path) => {
             let path = resolve_home(path)?;
             ImportResponse::text(std::fs::read_to_string(path)?)
         }
         #[cfg(not(target_arch = "wasm32"))]
-        ImportLocationKind::Remote(url) => download_http(url.clone(), request_headers)?,
+        ImportLocationKind::Remote(url) => {
+            download_http(url.clone(), request_headers)?
+        }
         ImportLocationKind::Env(var_name) => match std::env::var(var_name) {
             Ok(val) => ImportResponse::text(val),
             Err(_) => return Err(ImportError::MissingEnvVar.into()),
         },
-        ImportLocationKind::Missing => {
-            return Err(ImportError::Missing.into())
-        }
+        ImportLocationKind::Missing => return Err(ImportError::Missing.into()),
         ImportLocationKind::NoImport => unreachable!(),
     })
 }
 
 #[cfg(not(feature = "std"))]
-fn fetch_text(_kind: &ImportLocationKind, _request_headers: &[(String, String)]) -> Result<ImportResponse, Error> {
+fn fetch_text(
+    _kind: &ImportLocationKind,
+    _request_headers: &[(String, String)],
+) -> Result<ImportResponse, Error> {
     Err(ImportError::Missing.into())
 }
 
 #[cfg(feature = "std")]
-fn fetch_bytes(kind: &ImportLocationKind, request_headers: &[(String, String)]) -> Result<ImportResponse, Error> {
+fn fetch_bytes(
+    kind: &ImportLocationKind,
+    request_headers: &[(String, String)],
+) -> Result<ImportResponse, Error> {
     Ok(match kind {
         ImportLocationKind::Local(path) => {
             let path = resolve_home(path)?;
@@ -234,20 +262,24 @@ fn fetch_bytes(kind: &ImportLocationKind, request_headers: &[(String, String)]) 
             Ok(val) => ImportResponse::bytes(val.into_bytes()),
             Err(_) => return Err(ImportError::MissingEnvVar.into()),
         },
-        ImportLocationKind::Missing => {
-            return Err(ImportError::Missing.into())
-        }
+        ImportLocationKind::Missing => return Err(ImportError::Missing.into()),
         ImportLocationKind::NoImport => unreachable!(),
     })
 }
 
 #[cfg(not(feature = "std"))]
-fn fetch_bytes(_kind: &ImportLocationKind, _request_headers: &[(String, String)]) -> Result<ImportResponse, Error> {
+fn fetch_bytes(
+    _kind: &ImportLocationKind,
+    _request_headers: &[(String, String)],
+) -> Result<ImportResponse, Error> {
     Err(ImportError::Missing.into())
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "std", feature = "reqwest"))]
-pub(crate) fn download_http(url: Url, request_headers: &[(String, String)]) -> Result<ImportResponse, Error> {
+pub(crate) fn download_http(
+    url: Url,
+    request_headers: &[(String, String)],
+) -> Result<ImportResponse, Error> {
     let client = reqwest::blocking::Client::new();
     let mut req = client.get(url);
     for (key, value) in request_headers {
@@ -257,13 +289,22 @@ pub(crate) fn download_http(url: Url, request_headers: &[(String, String)]) -> R
     let headers: Vec<(String, String)> = resp
         .headers()
         .iter()
-        .map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap_or("").to_owned()))
+        .map(|(k, v)| {
+            (k.as_str().to_owned(), v.to_str().unwrap_or("").to_owned())
+        })
         .collect();
     let text = resp.text().unwrap();
     Ok(ImportResponse::text_with_headers(text, headers))
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "std", not(feature = "reqwest")))]
-pub(crate) fn download_http(_url: Url, _request_headers: &[(String, String)]) -> Result<ImportResponse, Error> {
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    feature = "std",
+    not(feature = "reqwest")
+))]
+pub(crate) fn download_http(
+    _url: Url,
+    _request_headers: &[(String, String)],
+) -> Result<ImportResponse, Error> {
     panic!("Remote imports are disabled in this build of dhall-rust")
 }

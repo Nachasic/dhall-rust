@@ -1,7 +1,7 @@
-use itertools::Itertools;
-use hashbrown::HashMap;
-use alloc::{vec::Vec, string::ToString};
+use alloc::{string::ToString, vec::Vec};
 use core::iter::once;
+use hashbrown::HashMap;
+use itertools::Itertools;
 
 use crate::operations::{BinOp, OpKind, PathComponent};
 use crate::semantics::{
@@ -319,11 +319,13 @@ pub fn normalize_operation<'cx>(opkind: OpKind<Nir<'cx>>) -> Ret<'cx> {
                             let new_inner = if remaining.is_empty() {
                                 expr
                             } else {
-                                Nir::from_partial_expr(ExprKind::Op(OpKind::With(
-                                    inner.clone(),
-                                    remaining,
-                                    expr,
-                                )))
+                                Nir::from_partial_expr(ExprKind::Op(
+                                    OpKind::With(
+                                        inner.clone(),
+                                        remaining,
+                                        expr,
+                                    ),
+                                ))
                             };
                             ret_kind(NEOptionalLit(new_inner))
                         }
@@ -338,7 +340,8 @@ pub fn normalize_operation<'cx>(opkind: OpKind<Nir<'cx>>) -> Ret<'cx> {
                     let mut current = &mut record;
                     // We dig through the current record with the provided labels.
                     while let RecordLit(kvs) = current.kind_mut() {
-                        if let Some(PathComponent::Label(label)) = labels.next() {
+                        if let Some(PathComponent::Label(label)) = labels.next()
+                        {
                             // Get existing entry or insert empty record into it.
                             let nir = kvs.entry(label).or_insert_with(|| {
                                 Nir::from_kind(RecordLit(HashMap::new()))
@@ -356,14 +359,25 @@ pub fn normalize_operation<'cx>(opkind: OpKind<Nir<'cx>>) -> Ret<'cx> {
                     let labels: Vec<_> = labels.collect();
                     *current = if labels.is_empty() {
                         expr
-                    } else if matches!(labels.first(), Some(PathComponent::DescendOptional)) {
+                    } else if matches!(
+                        labels.first(),
+                        Some(PathComponent::DescendOptional)
+                    ) {
                         // The remaining path starts with ?, which needs further normalization
                         // (could be NEOptionalLit or EmptyOptionalLit at the current position).
-                        Nir::from_partial_expr(ExprKind::Op(OpKind::With(current.clone(), labels, expr)))
+                        Nir::from_partial_expr(ExprKind::Op(OpKind::With(
+                            current.clone(),
+                            labels,
+                            expr,
+                        )))
                     } else {
                         // Remaining path starts with a Label but current is not a record.
                         // This is irreducible — don't re-normalize.
-                        Nir::from_kind(Op(OpKind::With(current.clone(), labels, expr)))
+                        Nir::from_kind(Op(OpKind::With(
+                            current.clone(),
+                            labels,
+                            expr,
+                        )))
                     };
 
                     ret_nir(record)
@@ -374,24 +388,24 @@ pub fn normalize_operation<'cx>(opkind: OpKind<Nir<'cx>>) -> Ret<'cx> {
             unreachable!("This case should have been handled in resolution")
         }
         ShowConstructor(x) => match x.kind() {
-            UnionConstructor(label, _) => {
-                ret_kind(NirKind::TextLit(TextLit::from_text(label.to_string())))
-            }
-            UnionLit(label, _, _) => {
-                ret_kind(NirKind::TextLit(TextLit::from_text(label.to_string())))
-            }
-            NEOptionalLit(_) => {
-                ret_kind(NirKind::TextLit(TextLit::from_text("Some".to_string())))
-            }
-            EmptyOptionalLit(_) => {
-                ret_kind(NirKind::TextLit(TextLit::from_text("None".to_string())))
-            }
-            Num(NumKind::Bool(true)) => {
-                ret_kind(NirKind::TextLit(TextLit::from_text("True".to_string())))
-            }
-            Num(NumKind::Bool(false)) => {
-                ret_kind(NirKind::TextLit(TextLit::from_text("False".to_string())))
-            }
+            UnionConstructor(label, _) => ret_kind(NirKind::TextLit(
+                TextLit::from_text(label.to_string()),
+            )),
+            UnionLit(label, _, _) => ret_kind(NirKind::TextLit(
+                TextLit::from_text(label.to_string()),
+            )),
+            NEOptionalLit(_) => ret_kind(NirKind::TextLit(TextLit::from_text(
+                "Some".to_string(),
+            ))),
+            EmptyOptionalLit(_) => ret_kind(NirKind::TextLit(
+                TextLit::from_text("None".to_string()),
+            )),
+            Num(NumKind::Bool(true)) => ret_kind(NirKind::TextLit(
+                TextLit::from_text("True".to_string()),
+            )),
+            Num(NumKind::Bool(false)) => ret_kind(NirKind::TextLit(
+                TextLit::from_text("False".to_string()),
+            )),
             _ => ret_op(ShowConstructor(x)),
         },
     }

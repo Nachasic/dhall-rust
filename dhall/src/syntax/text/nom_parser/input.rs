@@ -1,8 +1,8 @@
+use crate::syntax::{ParsedSpan, Span};
 use alloc::rc::Rc;
 use alloc::string::String;
 use core::ops::{Range, RangeFrom, RangeFull, RangeTo};
 use nom::IResult;
-use crate::syntax::{Span, ParsedSpan};
 
 /// Nom input wrapper that carries a reference to the full source `Rc<str>`
 /// alongside the current `&str` slice, enabling span creation via pointer
@@ -26,7 +26,11 @@ impl<'a> Input<'a> {
         // so that pointer arithmetic in offset() works correctly.
         let rc_str: &'a str = &**source;
         debug_assert_eq!(input.len(), rc_str.len());
-        Input { fragment: rc_str, full: rc_str as *const str, source }
+        Input {
+            fragment: rc_str,
+            full: rc_str as *const str,
+            source,
+        }
     }
 
     /// Byte offset of the current fragment within the full source.
@@ -44,9 +48,15 @@ impl<'a> Input<'a> {
         ))
     }
 
-    pub(super) fn starts_with_char(&self, c: char) -> bool { self.fragment.starts_with(c) }
-    pub(super) fn is_empty(&self) -> bool { self.fragment.is_empty() }
-    pub(super) fn len(&self) -> usize { self.fragment.len() }
+    pub(super) fn starts_with_char(&self, c: char) -> bool {
+        self.fragment.starts_with(c)
+    }
+    pub(super) fn is_empty(&self) -> bool {
+        self.fragment.is_empty()
+    }
+    pub(super) fn len(&self) -> usize {
+        self.fragment.len()
+    }
 }
 
 impl<'a> core::fmt::Debug for Input<'a> {
@@ -56,7 +66,9 @@ impl<'a> core::fmt::Debug for Input<'a> {
 }
 
 impl<'a> PartialEq for Input<'a> {
-    fn eq(&self, other: &Self) -> bool { self.fragment == other.fragment }
+    fn eq(&self, other: &Self) -> bool {
+        self.fragment == other.fragment
+    }
 }
 impl<'a> Eq for Input<'a> {}
 
@@ -64,7 +76,9 @@ impl<'a> Eq for Input<'a> {}
 // All delegate to the inner `&str`, reconstructing `Input` for returned slices.
 
 impl<'a> nom::InputLength for Input<'a> {
-    fn input_len(&self) -> usize { self.fragment.len() }
+    fn input_len(&self) -> usize {
+        self.fragment.len()
+    }
 }
 
 impl<'a> nom::Offset for Input<'a> {
@@ -74,7 +88,9 @@ impl<'a> nom::Offset for Input<'a> {
 }
 
 impl<'a> nom::AsBytes for Input<'a> {
-    fn as_bytes(&self) -> &[u8] { self.fragment.as_bytes() }
+    fn as_bytes(&self) -> &[u8] {
+        self.fragment.as_bytes()
+    }
 }
 
 impl<'a> nom::InputIter for Input<'a> {
@@ -82,34 +98,54 @@ impl<'a> nom::InputIter for Input<'a> {
     type Iter = core::str::CharIndices<'a>;
     type IterElem = core::str::Chars<'a>;
 
-    fn iter_indices(&self) -> Self::Iter { self.fragment.char_indices() }
-    fn iter_elements(&self) -> Self::IterElem { self.fragment.chars() }
-    fn position<P>(&self, predicate: P) -> Option<usize>
-    where P: Fn(Self::Item) -> bool {
+    fn iter_indices(&self) -> Self::Iter {
         self.fragment.char_indices()
+    }
+    fn iter_elements(&self) -> Self::IterElem {
+        self.fragment.chars()
+    }
+    fn position<P>(&self, predicate: P) -> Option<usize>
+    where
+        P: Fn(Self::Item) -> bool,
+    {
+        self.fragment
+            .char_indices()
             .find(|&(_, c)| predicate(c))
             .map(|(i, _)| i)
     }
     fn slice_index(&self, count: usize) -> Result<usize, nom::Needed> {
         let mut cnt = 0;
         for (index, _) in self.fragment.char_indices() {
-            if cnt == count { return Ok(index); }
+            if cnt == count {
+                return Ok(index);
+            }
             cnt += 1;
         }
-        if cnt == count { return Ok(self.fragment.len()); }
+        if cnt == count {
+            return Ok(self.fragment.len());
+        }
         Err(nom::Needed::Unknown)
     }
 }
 
 impl<'a> nom::InputTake for Input<'a> {
     fn take(&self, count: usize) -> Self {
-        Input { fragment: &self.fragment[..count], ..*self }
+        Input {
+            fragment: &self.fragment[..count],
+            ..*self
+        }
     }
     fn take_split(&self, count: usize) -> (Self, Self) {
         let (prefix, suffix) = self.fragment.split_at(count);
         (
-            Input { fragment: suffix, ..*self },
-            Input { fragment: prefix, ..*self },
+            Input {
+                fragment: suffix,
+                ..*self
+            },
+            Input {
+                fragment: prefix,
+                ..*self
+            },
         )
     }
 }
@@ -118,63 +154,114 @@ impl<'a> nom::InputTakeAtPosition for Input<'a> {
     type Item = char;
 
     fn split_at_position<P, E: nom::error::ParseError<Self>>(
-        &self, predicate: P,
+        &self,
+        predicate: P,
     ) -> IResult<Self, Self, E>
-    where P: Fn(Self::Item) -> bool {
+    where
+        P: Fn(Self::Item) -> bool,
+    {
         match self.fragment.find(predicate) {
             Some(i) => Ok((
-                Input { fragment: &self.fragment[i..], ..*self },
-                Input { fragment: &self.fragment[..i], ..*self },
+                Input {
+                    fragment: &self.fragment[i..],
+                    ..*self
+                },
+                Input {
+                    fragment: &self.fragment[..i],
+                    ..*self
+                },
             )),
             None => Err(nom::Err::Incomplete(nom::Needed::new(1))),
         }
     }
 
     fn split_at_position1<P, E: nom::error::ParseError<Self>>(
-        &self, predicate: P, e: nom::error::ErrorKind,
+        &self,
+        predicate: P,
+        e: nom::error::ErrorKind,
     ) -> IResult<Self, Self, E>
-    where P: Fn(Self::Item) -> bool {
+    where
+        P: Fn(Self::Item) -> bool,
+    {
         match self.fragment.find(predicate) {
             Some(0) => Err(nom::Err::Error(E::from_error_kind(*self, e))),
             Some(i) => Ok((
-                Input { fragment: &self.fragment[i..], ..*self },
-                Input { fragment: &self.fragment[..i], ..*self },
+                Input {
+                    fragment: &self.fragment[i..],
+                    ..*self
+                },
+                Input {
+                    fragment: &self.fragment[..i],
+                    ..*self
+                },
             )),
             None => Err(nom::Err::Incomplete(nom::Needed::new(1))),
         }
     }
 
     fn split_at_position_complete<P, E: nom::error::ParseError<Self>>(
-        &self, predicate: P,
+        &self,
+        predicate: P,
     ) -> IResult<Self, Self, E>
-    where P: Fn(Self::Item) -> bool {
+    where
+        P: Fn(Self::Item) -> bool,
+    {
         match self.fragment.find(predicate) {
             Some(i) => Ok((
-                Input { fragment: &self.fragment[i..], ..*self },
-                Input { fragment: &self.fragment[..i], ..*self },
+                Input {
+                    fragment: &self.fragment[i..],
+                    ..*self
+                },
+                Input {
+                    fragment: &self.fragment[..i],
+                    ..*self
+                },
             )),
             None => Ok((
-                Input { fragment: &self.fragment[self.fragment.len()..], ..*self },
-                Input { fragment: self.fragment, ..*self },
+                Input {
+                    fragment: &self.fragment[self.fragment.len()..],
+                    ..*self
+                },
+                Input {
+                    fragment: self.fragment,
+                    ..*self
+                },
             )),
         }
     }
 
     fn split_at_position1_complete<P, E: nom::error::ParseError<Self>>(
-        &self, predicate: P, e: nom::error::ErrorKind,
+        &self,
+        predicate: P,
+        e: nom::error::ErrorKind,
     ) -> IResult<Self, Self, E>
-    where P: Fn(Self::Item) -> bool {
+    where
+        P: Fn(Self::Item) -> bool,
+    {
         match self.fragment.find(predicate) {
             Some(0) => Err(nom::Err::Error(E::from_error_kind(*self, e))),
             Some(i) => Ok((
-                Input { fragment: &self.fragment[i..], ..*self },
-                Input { fragment: &self.fragment[..i], ..*self },
+                Input {
+                    fragment: &self.fragment[i..],
+                    ..*self
+                },
+                Input {
+                    fragment: &self.fragment[..i],
+                    ..*self
+                },
             )),
-            None if self.fragment.is_empty() =>
-                Err(nom::Err::Error(E::from_error_kind(*self, e))),
+            None if self.fragment.is_empty() => {
+                Err(nom::Err::Error(E::from_error_kind(*self, e)))
+            }
             None => Ok((
-                Input { fragment: &self.fragment[self.fragment.len()..], ..*self },
-                Input { fragment: self.fragment, ..*self },
+                Input {
+                    fragment: &self.fragment[self.fragment.len()..],
+                    ..*self
+                },
+                Input {
+                    fragment: self.fragment,
+                    ..*self
+                },
             )),
         }
     }
@@ -202,26 +289,35 @@ impl<'a, 'b> nom::FindSubstring<&'b str> for Input<'a> {
 }
 
 impl<'a, R: core::str::FromStr> nom::ParseTo<R> for Input<'a> {
-    fn parse_to(&self) -> Option<R> { self.fragment.parse().ok() }
+    fn parse_to(&self) -> Option<R> {
+        self.fragment.parse().ok()
+    }
 }
 
 macro_rules! impl_slice {
     ($range:ty, $index:expr) => {
         impl<'a> nom::Slice<$range> for Input<'a> {
             fn slice(&self, range: $range) -> Self {
-                Input { fragment: &self.fragment[$index(range)], ..*self }
+                Input {
+                    fragment: &self.fragment[$index(range)],
+                    ..*self
+                }
             }
         }
     };
 }
-impl_slice!(Range<usize>,    |r: Range<usize>| r);
-impl_slice!(RangeTo<usize>,  |r: RangeTo<usize>| r);
-impl_slice!(RangeFrom<usize>,|r: RangeFrom<usize>| r);
-impl_slice!(RangeFull,       |r: RangeFull| r);
+impl_slice!(Range<usize>, |r: Range<usize>| r);
+impl_slice!(RangeTo<usize>, |r: RangeTo<usize>| r);
+impl_slice!(RangeFrom<usize>, |r: RangeFrom<usize>| r);
+impl_slice!(RangeFull, |r: RangeFull| r);
 
 impl<'a> nom::ExtendInto for Input<'a> {
     type Item = char;
     type Extender = String;
-    fn new_builder(&self) -> String { String::new() }
-    fn extend_into(&self, acc: &mut String) { acc.push_str(self.fragment); }
+    fn new_builder(&self) -> String {
+        String::new()
+    }
+    fn extend_into(&self, acc: &mut String) {
+        acc.push_str(self.fragment);
+    }
 }

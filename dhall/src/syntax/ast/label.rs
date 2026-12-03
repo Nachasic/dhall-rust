@@ -1,6 +1,6 @@
+use alloc::borrow::ToOwned;
 use alloc::rc::Rc;
 use alloc::string::String;
-use alloc::borrow::ToOwned;
 
 // The type for labels throughout the AST
 // It owns the data because otherwise lifetimes would make recursive imports impossible

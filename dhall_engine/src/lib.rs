@@ -9,9 +9,9 @@ extern crate alloc;
 extern crate dhall_types;
 
 pub mod fetcher;
+pub mod ir;
 pub mod mock_fetcher;
 pub mod parse;
-pub mod ir;
 
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
@@ -19,8 +19,12 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use dhall::ctxt::{CustomBuiltinHandler, ScopedBuiltinField, ScopedBuiltinGroup};
-use dhall::semantics::{Hir, HirKind, ImportFetcher, Nir, NirKind, NzEnv, TyEnv, type_with};
+use dhall::ctxt::{
+    CustomBuiltinHandler, ScopedBuiltinField, ScopedBuiltinGroup,
+};
+use dhall::semantics::{
+    type_with, Hir, HirKind, ImportFetcher, Nir, NirKind, NzEnv, TyEnv,
+};
 use dhall::syntax::{ExprKind, Label};
 use dhall::{Ctxt, Parsed};
 
@@ -30,17 +34,23 @@ pub use mock_fetcher::MockHttpFetcher;
 
 /// Re-export core dhall types needed by engine users.
 pub mod types {
+    pub use crate::fetcher::{DefaultFetcher, FallbackFetcher};
+    pub use crate::ir::*;
+    pub use crate::Lazy;
     pub use dhall::builtins::Builtin;
     pub use dhall::ctxt::CustomBuiltinHandler;
     pub use dhall::ctxt::{ScopedBuiltinField, ScopedBuiltinGroup};
     pub use dhall::operations::OpKind;
-    pub use dhall::semantics::{Hir, HirKind, ImportContent, ImportFetcher, ImportLocation, ImportLocationKind, ImportResponse, LocalPath, Nir, NirKind, NoImports, ResponseHeaders, TextLit};
+    pub use dhall::semantics::{
+        Hir, HirKind, ImportContent, ImportFetcher, ImportLocation,
+        ImportLocationKind, ImportResponse, LocalPath, Nir, NirKind, NoImports,
+        ResponseHeaders, TextLit,
+    };
     pub use dhall::syntax::{Expr, ExprKind, ImportMode, Label, NumKind, Span};
     pub use dhall::{Ctxt, Normalized, Parsed, Resolved, Typed};
-    pub use dhall_types::{DhallType, FromNir, IntoNir, NirExt, NirRecord, NirRecordBuilder};
-    pub use crate::fetcher::{DefaultFetcher, FallbackFetcher};
-    pub use crate::Lazy;
-    pub use crate::ir::*;
+    pub use dhall_types::{
+        DhallType, FromNir, IntoNir, NirExt, NirRecord, NirRecordBuilder,
+    };
 }
 
 // ── Engine ───────────────────────────────────────────────────────────
@@ -60,11 +70,17 @@ struct ScopedBuiltinPending {
 
 impl Engine {
     pub fn new() -> Self {
-        Engine { fetcher: None, scoped_builtins: Vec::new() }
+        Engine {
+            fetcher: None,
+            scoped_builtins: Vec::new(),
+        }
     }
 
     /// Set a custom import fetcher.
-    pub fn with_fetcher(mut self, fetcher: impl ImportFetcher + 'static) -> Self {
+    pub fn with_fetcher(
+        mut self,
+        fetcher: impl ImportFetcher + 'static,
+    ) -> Self {
         self.fetcher = Some(Arc::new(fetcher));
         self
     }
@@ -104,19 +120,28 @@ impl Engine {
                     handler: Arc::clone(&p.handler),
                 });
             } else {
-                map.push((p.scope.clone(), vec![ScopedBuiltinField {
-                    field_name: p.field.clone(),
-                    type_sig: p.type_sig.clone(),
-                    handler: Arc::clone(&p.handler),
-                }]));
+                map.push((
+                    p.scope.clone(),
+                    vec![ScopedBuiltinField {
+                        field_name: p.field.clone(),
+                        type_sig: p.type_sig.clone(),
+                        handler: Arc::clone(&p.handler),
+                    }],
+                ));
             }
         }
         map.into_iter()
-            .map(|(scope_name, entries)| ScopedBuiltinGroup { scope_name, entries })
+            .map(|(scope_name, entries)| ScopedBuiltinGroup {
+                scope_name,
+                entries,
+            })
             .collect()
     }
 
-    pub fn eval_str(&self, input: &str) -> Result<dhall::syntax::Expr, dhall::error::Error> {
+    pub fn eval_str(
+        &self,
+        input: &str,
+    ) -> Result<dhall::syntax::Expr, dhall::error::Error> {
         let scoped_groups = self.build_scoped_groups();
 
         Ctxt::with_new_custom(scoped_groups, |cx| {
@@ -145,7 +170,10 @@ impl Engine {
         env
     }
 
-    fn build_ty_env<'cx>(&self, cx: Ctxt<'cx>) -> Result<TyEnv<'cx>, dhall::error::Error> {
+    fn build_ty_env<'cx>(
+        &self,
+        cx: Ctxt<'cx>,
+    ) -> Result<TyEnv<'cx>, dhall::error::Error> {
         use hashbrown::HashMap;
 
         let mut ty_env = TyEnv::new(cx);
@@ -159,9 +187,12 @@ impl Engine {
                     .typecheck(cx)?
                     .as_hir()
                     .clone();
-                let field_ty_nir = type_with(&ty_env, &field_type_hir, None)?
-                    .eval(&ty_env);
-                kts.insert(Label::from(entry.field_name.as_str()), field_ty_nir);
+                let field_ty_nir =
+                    type_with(&ty_env, &field_type_hir, None)?.eval(&ty_env);
+                kts.insert(
+                    Label::from(entry.field_name.as_str()),
+                    field_ty_nir,
+                );
             }
             let record_ty = Nir::from_kind(NirKind::RecordType(kts));
             let ty = record_ty.to_type(dhall::syntax::Const::Type);
@@ -196,7 +227,9 @@ impl Engine {
 }
 
 impl Default for Engine {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 // ── Lazy evaluation ──────────────────────────────────────────────────
@@ -236,7 +269,11 @@ impl<'cx> Lazy<'cx> {
         match self.hir.kind() {
             HirKind::Expr(ExprKind::RecordLit(fields)) => {
                 let hir = fields.get(&Label::from(name))?.clone();
-                Some(Lazy { hir, env: self.env.clone(), cx: self.cx })
+                Some(Lazy {
+                    hir,
+                    env: self.env.clone(),
+                    cx: self.cx,
+                })
             }
             _ => None,
         }
@@ -292,10 +329,19 @@ impl Engine {
 struct ArcFetcher(Arc<dyn for<'cx> ImportFetcher>);
 
 impl ImportFetcher for ArcFetcher {
-    fn chain(&self, base: &dhall::semantics::ImportLocation, import: &dhall::semantics::Import) -> Result<dhall::semantics::ImportLocation, dhall::error::Error> {
+    fn chain(
+        &self,
+        base: &dhall::semantics::ImportLocation,
+        import: &dhall::semantics::Import,
+    ) -> Result<dhall::semantics::ImportLocation, dhall::error::Error> {
         self.0.chain(base, import)
     }
-    fn fetch(&self, location: &dhall::semantics::ImportLocation, mode: dhall::syntax::ImportMode, request_headers: &[(String, String)]) -> Result<dhall::semantics::ImportResponse, dhall::error::Error> {
+    fn fetch(
+        &self,
+        location: &dhall::semantics::ImportLocation,
+        mode: dhall::syntax::ImportMode,
+        request_headers: &[(String, String)],
+    ) -> Result<dhall::semantics::ImportResponse, dhall::error::Error> {
         self.0.fetch(location, mode, request_headers)
     }
 }

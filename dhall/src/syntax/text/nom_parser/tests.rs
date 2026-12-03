@@ -56,7 +56,14 @@ mod tests {
     fn test_record_literal() {
         let e = parse_expr("{ x = 1, y = 2 }").unwrap();
         let s = e.to_string();
-        assert!(s.contains("x") && s.contains("1") && s.contains("y") && s.contains("2"), "got: {}", s);
+        assert!(
+            s.contains("x")
+                && s.contains("1")
+                && s.contains("y")
+                && s.contains("2"),
+            "got: {}",
+            s
+        );
     }
 
     #[test]
@@ -76,7 +83,11 @@ mod tests {
     fn test_list() {
         let e = parse_expr("[1, 2, 3]").unwrap();
         let s = e.to_string();
-        assert!(s.contains('1') && s.contains('2') && s.contains('3'), "got: {}", s);
+        assert!(
+            s.contains('1') && s.contains('2') && s.contains('3'),
+            "got: {}",
+            s
+        );
     }
 
     #[test]
@@ -90,7 +101,11 @@ mod tests {
     fn test_nested_let() {
         let e = parse_expr("let x = 1 in let y = 2 in x + y").unwrap();
         let s = e.to_string();
-        assert!(s.contains("let") && s.contains("x") && s.contains("y"), "got: {}", s);
+        assert!(
+            s.contains("let") && s.contains("x") && s.contains("y"),
+            "got: {}",
+            s
+        );
     }
 
     // ── Operator tests ───────────────────────────────────────────
@@ -176,7 +191,11 @@ mod tests {
     fn test_import_absolute() {
         let e = parse_expr("/etc/config.dhall").unwrap();
         let s = e.to_string();
-        assert!(s.contains("etc") && s.contains("config.dhall"), "got: {}", s);
+        assert!(
+            s.contains("etc") && s.contains("config.dhall"),
+            "got: {}",
+            s
+        );
     }
 
     #[test]
@@ -211,7 +230,11 @@ mod tests {
     fn test_import_http() {
         let e = parse_expr("https://example.com/package.dhall").unwrap();
         let s = e.to_string();
-        assert!(s.contains("example.com") && s.contains("package.dhall"), "got: {}", s);
+        assert!(
+            s.contains("example.com") && s.contains("package.dhall"),
+            "got: {}",
+            s
+        );
     }
 
     #[test]
@@ -294,7 +317,11 @@ mod tests {
     fn test_union_type() {
         let e = parse_expr("< A | B : Natural >").unwrap();
         let s = e.to_string();
-        assert!(s.contains("A") && s.contains("B") && s.contains("Natural"), "got: {}", s);
+        assert!(
+            s.contains("A") && s.contains("B") && s.contains("Natural"),
+            "got: {}",
+            s
+        );
     }
 
     #[test]
@@ -340,14 +367,22 @@ mod tests {
         // { a.b = 1 } desugars to { a = { b = 1 } }
         let e = parse_expr("{ a.b = 1 }").unwrap();
         let s = e.to_string();
-        assert!(s.contains("a") && s.contains("b") && s.contains("1"), "got: {}", s);
+        assert!(
+            s.contains("a") && s.contains("b") && s.contains("1"),
+            "got: {}",
+            s
+        );
     }
 
     #[test]
     fn test_record_dotted_field_deep() {
         let e = parse_expr("{ a.b.c = True }").unwrap();
         let s = e.to_string();
-        assert!(s.contains("a") && s.contains("b") && s.contains("c"), "got: {}", s);
+        assert!(
+            s.contains("a") && s.contains("b") && s.contains("c"),
+            "got: {}",
+            s
+        );
     }
 
     // ── Structural syntax tests ─────────────────────────────────
@@ -543,7 +578,11 @@ mod tests {
     #[test]
     fn test_union_type_no_space_colon() {
         let e = parse_expr("< x: T | y: U >");
-        assert!(e.is_ok(), "union type with no space before colon: {:?}", e.err());
+        assert!(
+            e.is_ok(),
+            "union type with no space before colon: {:?}",
+            e.err()
+        );
     }
 
     #[test]
@@ -574,11 +613,23 @@ mod tests {
     fn test_keyword_as_record_field_rejected() {
         // Keywords must not be used as bare record field names
         assert!(parse_expr("{ if: Text }").is_err(), "if should be rejected");
-        assert!(parse_expr("{ merge: Text }").is_err(), "merge should be rejected");
-        assert!(parse_expr("{ with: Text }").is_err(), "with should be rejected");
+        assert!(
+            parse_expr("{ merge: Text }").is_err(),
+            "merge should be rejected"
+        );
+        assert!(
+            parse_expr("{ with: Text }").is_err(),
+            "with should be rejected"
+        );
         // But backtick-quoted keywords are fine
-        assert!(parse_expr("{ `if`: Text }").is_ok(), "`if` should be allowed");
+        assert!(
+            parse_expr("{ `if`: Text }").is_ok(),
+            "`if` should be allowed"
+        );
         // Some is explicitly allowed
-        assert!(parse_expr("{ Some: Text }").is_ok(), "Some should be allowed");
+        assert!(
+            parse_expr("{ Some: Text }").is_ok(),
+            "Some should be allowed"
+        );
     }
 }

@@ -1,6 +1,6 @@
-use hashbrown::HashMap;
 use alloc::string::String;
 use alloc::vec::Vec;
+use hashbrown::HashMap;
 
 use crate::operations::{normalize_operation, OpKind};
 use crate::semantics::NzEnv;
@@ -19,7 +19,9 @@ pub fn apply_any<'cx>(f: &Nir<'cx>, a: Nir<'cx>) -> NirKind<'cx> {
             new_args.push(a);
             match cx.call_scoped_builtin(*group_id, *field_id, &new_args) {
                 Some(result) => result.kind().clone(),
-                None => NirKind::ScopedCustomBuiltin(*cx, *group_id, *field_id, new_args),
+                None => NirKind::ScopedCustomBuiltin(
+                    *cx, *group_id, *field_id, new_args,
+                ),
             }
         }
         _ => NirKind::Op(OpKind::App(f.clone(), a)),

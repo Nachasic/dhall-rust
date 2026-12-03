@@ -1,12 +1,15 @@
-use hashbrown::HashMap;
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
+use hashbrown::HashMap;
 
 use crate::error::{Error, ImportError};
 #[cfg(all(not(target_arch = "wasm32"), feature = "std"))]
 use crate::semantics::Cache;
-use crate::semantics::{check_hash, AlphaVar, ImportLocation, ImportLocationKind, Nir, NirKind, VarEnv};
+use crate::semantics::{
+    check_hash, AlphaVar, ImportLocation, ImportLocationKind, Nir, NirKind,
+    VarEnv,
+};
 use crate::syntax::{Hash, ImportMode, Label, V};
 use crate::{Ctxt, ImportId, ImportResultId, Typed};
 
@@ -35,15 +38,27 @@ pub struct ImportResponse {
 impl ImportResponse {
     /// Create a text response with no headers (typical for local/env imports).
     pub fn text(content: String) -> Self {
-        ImportResponse { content: ImportContent::Text(content), headers: Vec::new() }
+        ImportResponse {
+            content: ImportContent::Text(content),
+            headers: Vec::new(),
+        }
     }
     /// Create a bytes response with no headers (typical for local binary files).
     pub fn bytes(content: Vec<u8>) -> Self {
-        ImportResponse { content: ImportContent::Bytes(content), headers: Vec::new() }
+        ImportResponse {
+            content: ImportContent::Bytes(content),
+            headers: Vec::new(),
+        }
     }
     /// Create a text response with headers (typical for remote HTTP imports).
-    pub fn text_with_headers(content: String, headers: ResponseHeaders) -> Self {
-        ImportResponse { content: ImportContent::Text(content), headers }
+    pub fn text_with_headers(
+        content: String,
+        headers: ResponseHeaders,
+    ) -> Self {
+        ImportResponse {
+            content: ImportContent::Text(content),
+            headers,
+        }
     }
 }
 
@@ -84,7 +99,12 @@ impl ImportFetcher for NoImports {
             Err(ImportError::Missing.into())
         }
     }
-    fn fetch(&self, _location: &ImportLocation, _mode: ImportMode, _request_headers: &[(String, String)]) -> Result<ImportResponse, Error> {
+    fn fetch(
+        &self,
+        _location: &ImportLocation,
+        _mode: ImportMode,
+        _request_headers: &[(String, String)],
+    ) -> Result<ImportResponse, Error> {
         Err(ImportError::Missing.into())
     }
 }
@@ -99,7 +119,9 @@ pub type CyclesStack = Vec<ImportLocation>;
 
 /// Extract origin headers from a normalized Nir.
 /// Expects: `List { mapKey : Text, mapValue : List { mapKey : Text, mapValue : Text } }`
-fn extract_origin_headers_from_nir<'cx>(nir: &Nir<'cx>) -> Result<OriginHeadersMap, Error> {
+fn extract_origin_headers_from_nir<'cx>(
+    nir: &Nir<'cx>,
+) -> Result<OriginHeadersMap, Error> {
     let mut result = OriginHeadersMap::default();
     match nir.kind() {
         NirKind::EmptyListLit(_) => return Ok(result),
@@ -107,13 +129,15 @@ fn extract_origin_headers_from_nir<'cx>(nir: &Nir<'cx>) -> Result<OriginHeadersM
             for item in items {
                 match item.kind() {
                     NirKind::RecordLit(fields) => {
-                        let origin = fields.get("mapKey")
+                        let origin = fields
+                            .get("mapKey")
                             .and_then(|v| match v.kind() {
                                 NirKind::TextLit(t) => t.as_text(),
                                 _ => None,
                             })
                             .ok_or_else(|| Error::from(ImportError::Missing))?;
-                        let value_nir = fields.get("mapValue")
+                        let value_nir = fields
+                            .get("mapValue")
                             .ok_or_else(|| Error::from(ImportError::Missing))?;
                         let mut headers = Vec::new();
                         match value_nir.kind() {
@@ -121,21 +145,39 @@ fn extract_origin_headers_from_nir<'cx>(nir: &Nir<'cx>) -> Result<OriginHeadersM
                                 for header_item in header_items {
                                     match header_item.kind() {
                                         NirKind::RecordLit(hfields) => {
-                                            let k = hfields.get("mapKey")
+                                            let k = hfields
+                                                .get("mapKey")
                                                 .and_then(|v| match v.kind() {
-                                                    NirKind::TextLit(t) => t.as_text(),
+                                                    NirKind::TextLit(t) => {
+                                                        t.as_text()
+                                                    }
                                                     _ => None,
                                                 })
-                                                .ok_or_else(|| Error::from(ImportError::Missing))?;
-                                            let v = hfields.get("mapValue")
+                                                .ok_or_else(|| {
+                                                    Error::from(
+                                                        ImportError::Missing,
+                                                    )
+                                                })?;
+                                            let v = hfields
+                                                .get("mapValue")
                                                 .and_then(|v| match v.kind() {
-                                                    NirKind::TextLit(t) => t.as_text(),
+                                                    NirKind::TextLit(t) => {
+                                                        t.as_text()
+                                                    }
                                                     _ => None,
                                                 })
-                                                .ok_or_else(|| Error::from(ImportError::Missing))?;
+                                                .ok_or_else(|| {
+                                                    Error::from(
+                                                        ImportError::Missing,
+                                                    )
+                                                })?;
                                             headers.push((k, v));
                                         }
-                                        _ => return Err(ImportError::Missing.into()),
+                                        _ => {
+                                            return Err(
+                                                ImportError::Missing.into()
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -306,7 +348,10 @@ impl<'cx> ImportEnv<'cx> {
     }
 
     /// Get origin headers for a location (by matching host:port).
-    pub fn get_origin_headers(&self, location: &ImportLocation) -> Vec<(String, String)> {
+    pub fn get_origin_headers(
+        &self,
+        location: &ImportLocation,
+    ) -> Vec<(String, String)> {
         #[cfg(not(target_arch = "wasm32"))]
         if let ImportLocationKind::Remote(url) = location.kind() {
             let host = url.host_str().unwrap_or("");
@@ -317,7 +362,9 @@ impl<'cx> ImportEnv<'cx> {
             }
             // Also check for forwarded headers from parent (same-origin)
             if let Some(ref parent) = self.parent_headers {
-                if let ImportLocationKind::Remote(parent_url) = parent.location.kind() {
+                if let ImportLocationKind::Remote(parent_url) =
+                    parent.location.kind()
+                {
                     if url.origin() == parent_url.origin() {
                         return parent.headers.clone();
                     }
@@ -365,7 +412,11 @@ impl<'cx> ImportEnv<'cx> {
     }
 
     /// Set parent headers for header forwarding.
-    pub fn set_parent_headers(&mut self, location: ImportLocation, headers: Vec<(String, String)>) {
+    pub fn set_parent_headers(
+        &mut self,
+        location: ImportLocation,
+        headers: Vec<(String, String)>,
+    ) {
         self.parent_headers = Some(ParentHeaders { location, headers });
     }
 
@@ -397,7 +448,10 @@ impl<'cx> ImportEnv<'cx> {
             return Some(expr);
         }
         #[cfg(any(target_arch = "wasm32", not(feature = "std")))]
-        { let _ = hash; None }
+        {
+            let _ = hash;
+            None
+        }
     }
 
     pub fn check_hash(
@@ -429,7 +483,9 @@ impl<'cx> ImportEnv<'cx> {
             }
         }
         #[cfg(any(target_arch = "wasm32", not(feature = "std")))]
-        { let _ = (hash, result); }
+        {
+            let _ = (hash, result);
+        }
     }
 
     pub fn with_cycle_detection(

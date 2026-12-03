@@ -1,16 +1,34 @@
-use nom::{branch::alt, bytes::complete::{take_while, take_while1},
-    character::complete::char, combinator::{map, opt, recognize},
-    sequence::{delimited, pair, preceded}};
-use super::input::Input;
 use super::helpers::*;
+use super::input::Input;
 use super::literals::natural_literal;
-use crate::syntax::{Expr, ExprKind, Label, NumKind, UnspannedExpr, V, Const};
+use crate::syntax::{Const, Expr, ExprKind, Label, NumKind, UnspannedExpr, V};
+use nom::{
+    branch::alt,
+    bytes::complete::{take_while, take_while1},
+    character::complete::char,
+    combinator::{map, opt, recognize},
+    sequence::{delimited, pair, preceded},
+};
 
 /// Reserved words that cannot be used as labels.
 pub(super) const RESERVED: &[&str] = &[
-    "if", "then", "else", "let", "in", "using", "missing", "as",
-    "Infinity", "NaN", "merge", "Some", "toMap", "assert", "forall",
-    "with", "showConstructor",
+    "if",
+    "then",
+    "else",
+    "let",
+    "in",
+    "using",
+    "missing",
+    "as",
+    "Infinity",
+    "NaN",
+    "merge",
+    "Some",
+    "toMap",
+    "assert",
+    "forall",
+    "with",
+    "showConstructor",
 ];
 
 /// Check if a name is a builtin or constant (True, False, Type, Kind, Sort, or Builtin::parse).
@@ -55,7 +73,9 @@ pub(super) fn nonreserved_label(input: Input<'_>) -> ParseResult<'_, Label> {
 pub(super) fn backtick_label(input: Input<'_>) -> ParseResult<'_, Label> {
     delimited(
         char('`'),
-        map(take_while(|c: char| c != '`'), |s: Input<'_>| Label::from(s.fragment)),
+        map(take_while(|c: char| c != '`'), |s: Input<'_>| {
+            Label::from(s.fragment)
+        }),
         char('`'),
     )(input)
 }
@@ -66,18 +86,13 @@ pub(super) fn label(input: Input<'_>) -> ParseResult<'_, Label> {
 
 /// any-label-or-some: allows all labels plus the keyword `Some`.
 pub(super) fn any_label_or_some(input: Input<'_>) -> ParseResult<'_, Label> {
-    alt((
-        label,
-        map(keyword("Some"), |_| Label::from("Some")),
-    ))(input)
+    alt((label, map(keyword("Some"), |_| Label::from("Some"))))(input)
 }
 
 pub(super) fn variable(input: Input<'_>) -> ParseResult<'_, V> {
     let (rest, l) = nonreserved_label(input)?;
-    let (rest, idx) = opt(preceded(
-        delimited(ws, char('@'), ws),
-        natural_literal,
-    ))(rest)?;
+    let (rest, idx) =
+        opt(preceded(delimited(ws, char('@'), ws), natural_literal))(rest)?;
     Ok((rest, V(l, idx.unwrap_or(0) as usize)))
 }
 
@@ -111,4 +126,3 @@ pub(super) fn builtin_no_index(input: Input<'_>) -> ParseResult<'_, Expr> {
         Ok((rest, spanned(input, rest, b)))
     }
 }
-

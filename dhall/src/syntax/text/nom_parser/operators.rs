@@ -1,11 +1,12 @@
-use nom::{branch::alt, bytes::complete::tag,
-    character::complete::char,
-    combinator::value};
-use super::input::Input;
-use super::helpers::*;
 use super::application::application;
-use crate::syntax::{Expr, ExprKind};
+use super::helpers::*;
+use super::input::Input;
 use crate::operations::{BinOp, BinOp::*, OpKind};
+use crate::syntax::{Expr, ExprKind};
+use nom::{
+    branch::alt, bytes::complete::tag, character::complete::char,
+    combinator::value,
+};
 
 // Lowest precedence at the top, highest at the bottom.
 // All operators are left-associative.
@@ -90,7 +91,13 @@ pub(super) fn import_alt_expr(input: Input<'_>) -> ParseResult<'_, Expr> {
         })();
         match tried {
             Ok((r, rhs)) => {
-                { let sp = lhs.span().union(&rhs.span()); lhs = Expr::new(ExprKind::Op(OpKind::BinOp(ImportAlt, lhs, rhs)), sp); }
+                {
+                    let sp = lhs.span().union(&rhs.span());
+                    lhs = Expr::new(
+                        ExprKind::Op(OpKind::BinOp(ImportAlt, lhs, rhs)),
+                        sp,
+                    );
+                }
                 rest = r;
             }
             Err(_) => break,
@@ -121,7 +128,13 @@ pub(super) fn plus_expr(input: Input<'_>) -> ParseResult<'_, Expr> {
         })();
         match tried {
             Ok((r, rhs)) => {
-                { let sp = lhs.span().union(&rhs.span()); lhs = Expr::new(ExprKind::Op(OpKind::BinOp(NaturalPlus, lhs, rhs)), sp); }
+                {
+                    let sp = lhs.span().union(&rhs.span());
+                    lhs = Expr::new(
+                        ExprKind::Op(OpKind::BinOp(NaturalPlus, lhs, rhs)),
+                        sp,
+                    );
+                }
                 rest = r;
             }
             Err(_) => break,
@@ -148,7 +161,17 @@ pub(super) fn combine_expr(input: Input<'_>) -> ParseResult<'_, Expr> {
         })();
         match tried {
             Ok((r, rhs)) => {
-                { let sp = lhs.span().union(&rhs.span()); lhs = Expr::new(ExprKind::Op(OpKind::BinOp(RecursiveRecordMerge, lhs, rhs)), sp); }
+                {
+                    let sp = lhs.span().union(&rhs.span());
+                    lhs = Expr::new(
+                        ExprKind::Op(OpKind::BinOp(
+                            RecursiveRecordMerge,
+                            lhs,
+                            rhs,
+                        )),
+                        sp,
+                    );
+                }
                 rest = r;
             }
             Err(_) => break,
@@ -179,7 +202,17 @@ pub(super) fn prefer_expr(input: Input<'_>) -> ParseResult<'_, Expr> {
         })();
         match tried {
             Ok((r, rhs)) => {
-                { let sp = lhs.span().union(&rhs.span()); lhs = Expr::new(ExprKind::Op(OpKind::BinOp(RightBiasedRecordMerge, lhs, rhs)), sp); }
+                {
+                    let sp = lhs.span().union(&rhs.span());
+                    lhs = Expr::new(
+                        ExprKind::Op(OpKind::BinOp(
+                            RightBiasedRecordMerge,
+                            lhs,
+                            rhs,
+                        )),
+                        sp,
+                    );
+                }
                 rest = r;
             }
             Err(_) => break,
@@ -200,7 +233,17 @@ pub(super) fn combine_types_expr(input: Input<'_>) -> ParseResult<'_, Expr> {
         })();
         match tried {
             Ok((r, rhs)) => {
-                { let sp = lhs.span().union(&rhs.span()); lhs = Expr::new(ExprKind::Op(OpKind::BinOp(RecursiveRecordTypeMerge, lhs, rhs)), sp); }
+                {
+                    let sp = lhs.span().union(&rhs.span());
+                    lhs = Expr::new(
+                        ExprKind::Op(OpKind::BinOp(
+                            RecursiveRecordTypeMerge,
+                            lhs,
+                            rhs,
+                        )),
+                        sp,
+                    );
+                }
                 rest = r;
             }
             Err(_) => break,
@@ -222,7 +265,13 @@ pub(super) fn bool_eq_expr(input: Input<'_>) -> ParseResult<'_, Expr> {
         })();
         match tried {
             Ok((r, (op, rhs))) => {
-                { let sp = lhs.span().union(&rhs.span()); lhs = Expr::new(ExprKind::Op(OpKind::BinOp(op, lhs, rhs)), sp); }
+                {
+                    let sp = lhs.span().union(&rhs.span());
+                    lhs = Expr::new(
+                        ExprKind::Op(OpKind::BinOp(op, lhs, rhs)),
+                        sp,
+                    );
+                }
                 rest = r;
             }
             Err(_) => break,
@@ -234,4 +283,3 @@ pub(super) fn bool_eq_expr(input: Input<'_>) -> ParseResult<'_, Expr> {
 pub(super) fn operator_expression(input: Input<'_>) -> ParseResult<'_, Expr> {
     equiv_expr(input)
 }
-

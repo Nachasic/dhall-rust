@@ -34,13 +34,15 @@ impl<'ctx> TryInto<String> for DhallIR<'ctx> {
 
     fn try_into(self: DhallIR<'ctx>) -> Result<String, DhallIRError> {
         match self.0.kind() {
-            NirKind::TextLit(txt) => txt.as_text().map_or(Err(DhallIRError), |value| Ok(value)),
-            _ => Err(DhallIRError)
+            NirKind::TextLit(txt) => {
+                txt.as_text().map_or(Err(DhallIRError), |value| Ok(value))
+            }
+            _ => Err(DhallIRError),
         }
     }
 }
 
-impl <'ctx> From<u64> for DhallIR<'ctx> {
+impl<'ctx> From<u64> for DhallIR<'ctx> {
     fn from(number: u64) -> Self {
         Self(Nir::from_kind(NirKind::Num(NumKind::Natural(number))))
     }
@@ -52,12 +54,12 @@ impl<'ctx> TryInto<u64> for DhallIR<'ctx> {
     fn try_into(self: DhallIR<'ctx>) -> Result<u64, DhallIRError> {
         match self.0.kind() {
             NirKind::Num(NumKind::Natural(number)) => Ok(*number),
-            _ => Err(DhallIRError)
+            _ => Err(DhallIRError),
         }
     }
 }
 
-impl <'ctx> From<i64> for DhallIR<'ctx> {
+impl<'ctx> From<i64> for DhallIR<'ctx> {
     fn from(number: i64) -> Self {
         Self(Nir::from_kind(NirKind::Num(NumKind::Integer(number))))
     }
@@ -69,14 +71,16 @@ impl<'ctx> TryInto<i64> for DhallIR<'ctx> {
     fn try_into(self: DhallIR<'ctx>) -> Result<i64, DhallIRError> {
         match self.0.kind() {
             NirKind::Num(NumKind::Integer(number)) => Ok(*number),
-            _ => Err(DhallIRError)
+            _ => Err(DhallIRError),
         }
     }
 }
 
-impl <'ctx> From<f64> for DhallIR<'ctx> {
+impl<'ctx> From<f64> for DhallIR<'ctx> {
     fn from(number: f64) -> Self {
-        Self(Nir::from_kind(NirKind::Num(NumKind::Double(NaiveDouble::from(number)))))
+        Self(Nir::from_kind(NirKind::Num(NumKind::Double(
+            NaiveDouble::from(number),
+        ))))
     }
 }
 
@@ -86,8 +90,7 @@ impl<'ctx> TryInto<f64> for DhallIR<'ctx> {
     fn try_into(self: DhallIR<'ctx>) -> Result<f64, DhallIRError> {
         match self.0.kind() {
             NirKind::Num(NumKind::Double(number)) => Ok((*number).into()),
-            _ => Err(DhallIRError)
+            _ => Err(DhallIRError),
         }
     }
 }
-

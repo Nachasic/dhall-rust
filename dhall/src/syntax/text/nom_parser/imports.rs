@@ -1,18 +1,21 @@
-use alloc::{string::String,
-    vec,
-    borrow::ToOwned,
+use super::application::import_expression;
+use super::helpers::keyword;
+use super::helpers::*;
+use super::input::Input;
+use crate::syntax::{
+    Expr, ExprKind, FilePath, FilePrefix, Hash, ImportMode, ImportTarget,
+    Scheme, URL,
 };
-use nom::{branch::alt, bytes::complete::{tag, take_while, take_while1},
+use alloc::{borrow::ToOwned, string::String, vec};
+use nom::{
+    branch::alt,
+    bytes::complete::{tag, take_while, take_while1},
     character::complete::char,
     combinator::{cut, map, opt, value},
     error::context,
     multi::many0,
-    sequence::{delimited, preceded, terminated}};
-use super::input::Input;
-use super::helpers::*;
-use super::helpers::keyword;
-use super::application::import_expression;
-use crate::syntax::{Expr, ExprKind, FilePath, FilePrefix, Hash, ImportMode, ImportTarget, Scheme, URL};
+    sequence::{delimited, preceded, terminated},
+};
 
 /// A single path component without leading /
 pub(super) fn path_component_body(input: Input<'_>) -> ParseResult<'_, String> {
@@ -32,7 +35,9 @@ pub(super) fn path_component_body(input: Input<'_>) -> ParseResult<'_, String> {
             char('"'),
         ),
         map(
-            take_while(|c: char| c.is_ascii_alphanumeric() || "-._~!$&'*+;=:@".contains(c)),
+            take_while(|c: char| {
+                c.is_ascii_alphanumeric() || "-._~!$&'*+;=:@".contains(c)
+            }),
             |s: Input<'_>| s.fragment.to_owned(),
         ),
     ))(input)
@@ -42,16 +47,24 @@ pub(super) fn path_component(input: Input<'_>) -> ParseResult<'_, String> {
     preceded(char('/'), path_component_body)(input)
 }
 
-pub(super) fn absolute_path_prefix(input: Input<'_>) -> ParseResult<'_, FilePrefix> {
+pub(super) fn absolute_path_prefix(
+    input: Input<'_>,
+) -> ParseResult<'_, FilePrefix> {
     let (rest, _) = char('/')(input)?;
-    if rest.is_empty() || rest.starts_with_char('\\') || rest.starts_with_char('/') || rest.starts_with_char(' ') {
+    if rest.is_empty()
+        || rest.starts_with_char('\\')
+        || rest.starts_with_char('/')
+        || rest.starts_with_char(' ')
+    {
         Err(tag_err(input))
     } else {
         Ok((rest, FilePrefix::Absolute))
     }
 }
 
-pub(super) fn local_import(input: Input<'_>) -> ParseResult<'_, ImportTarget<Expr>> {
+pub(super) fn local_import(
+    input: Input<'_>,
+) -> ParseResult<'_, ImportTarget<Expr>> {
     let (rest, prefix) = alt((
         value(FilePrefix::Parent, tag("../")),
         value(FilePrefix::Here, tag("./")),
@@ -67,11 +80,21 @@ pub(super) fn local_import(input: Input<'_>) -> ParseResult<'_, ImportTarget<Exp
     let mut components = vec![first];
     components.append(&mut more);
 
-    Ok((rest, ImportTarget::Local(prefix, FilePath { file_path: components })))
+    Ok((
+        rest,
+        ImportTarget::Local(
+            prefix,
+            FilePath {
+                file_path: components,
+            },
+        ),
+    ))
 }
 
 /// HTTP(S) import: https://example.com/foo/bar.dhall [using headers]
-pub(super) fn http_import(input: Input<'_>) -> ParseResult<'_, ImportTarget<Expr>> {
+pub(super) fn http_import(
+    input: Input<'_>,
+) -> ParseResult<'_, ImportTarget<Expr>> {
     let (rest, scheme) = alt((
         value(Scheme::HTTPS, tag("https://")),
         value(Scheme::HTTP, tag("http://")),
@@ -79,7 +102,9 @@ pub(super) fn http_import(input: Input<'_>) -> ParseResult<'_, ImportTarget<Expr
 
     // Authority: everything up to the first /
     let (rest, authority) = map(
-        take_while1(|c: char| c != '/' && c != '?' && c != '#' && !c.is_whitespace()),
+        take_while1(|c: char| {
+            c != '/' && c != '?' && c != '#' && !c.is_whitespace()
+        }),
         |s: Input<'_>| s.fragment.to_owned(),
     )(rest)?;
 
@@ -87,16 +112,25 @@ pub(super) fn http_import(input: Input<'_>) -> ParseResult<'_, ImportTarget<Expr
     let (rest, segments) = many0(preceded(
         char('/'),
         map(
-            take_while(|c: char| c.is_ascii_alphanumeric() || "-._~!$&'*+;=:@%".contains(c)),
+            take_while(|c: char| {
+                c.is_ascii_alphanumeric() || "-._~!$&'*+;=:@%".contains(c)
+            }),
             |s: Input<'_>| s.fragment.to_owned(),
         ),
     ))(rest)?;
-    let file_path = if segments.is_empty() { vec!["".to_owned()] } else { segments };
+    let file_path = if segments.is_empty() {
+        vec!["".to_owned()]
+    } else {
+        segments
+    };
 
     // Optional query
     let (rest, query) = opt(preceded(
         char('?'),
-        map(take_while(|c: char| c != ' ' && c != '\n' && c != '\r'), |s: Input<'_>| s.fragment.to_owned()),
+        map(
+            take_while(|c: char| c != ' ' && c != '\n' && c != '\r'),
+            |s: Input<'_>| s.fragment.to_owned(),
+        ),
     ))(rest)?;
 
     // Optional headers: using import-expression
@@ -108,23 +142,31 @@ pub(super) fn http_import(input: Input<'_>) -> ParseResult<'_, ImportTarget<Expr
         Ok((r, e))
     })(rest)?;
 
-    Ok((rest, ImportTarget::Remote(URL {
-        scheme,
-        authority,
-        path: FilePath { file_path },
-        query,
-        headers,
-    })))
+    Ok((
+        rest,
+        ImportTarget::Remote(URL {
+            scheme,
+            authority,
+            path: FilePath { file_path },
+            query,
+            headers,
+        }),
+    ))
 }
 
 /// Environment variable import: env:NAME or env:"NAME"
-pub(super) fn env_import(input: Input<'_>) -> ParseResult<'_, ImportTarget<Expr>> {
+pub(super) fn env_import(
+    input: Input<'_>,
+) -> ParseResult<'_, ImportTarget<Expr>> {
     let (rest, _) = tag("env:")(input)?;
     let (rest, name) = alt((
         // Quoted: env:"NAME" (POSIX env var with escapes)
         delimited(char('"'), posix_env_var, char('"')),
         // Unquoted: env:NAME (bash-style)
-        map(take_while1(|c: char| c.is_ascii_alphanumeric() || c == '_'), |s: Input<'_>| s.fragment.to_owned()),
+        map(
+            take_while1(|c: char| c.is_ascii_alphanumeric() || c == '_'),
+            |s: Input<'_>| s.fragment.to_owned(),
+        ),
     ))(rest)?;
     Ok((rest, ImportTarget::Env(name)))
 }
@@ -133,17 +175,20 @@ pub(super) fn env_import(input: Input<'_>) -> ParseResult<'_, ImportTarget<Expr>
 pub(super) fn posix_env_var(input: Input<'_>) -> ParseResult<'_, String> {
     let (rest, chars) = many0(alt((
         // Escape sequences
-        preceded(char('\\'), alt((
-            value('\x22', char('"')),
-            value('\x5C', char('\\')),
-            value('\x07', char('a')),
-            value('\x08', char('b')),
-            value('\x0C', char('f')),
-            value('\x0A', char('n')),
-            value('\x0D', char('r')),
-            value('\x09', char('t')),
-            value('\x0B', char('v')),
-        ))),
+        preceded(
+            char('\\'),
+            alt((
+                value('\x22', char('"')),
+                value('\x5C', char('\\')),
+                value('\x07', char('a')),
+                value('\x08', char('b')),
+                value('\x0C', char('f')),
+                value('\x0A', char('n')),
+                value('\x0D', char('r')),
+                value('\x09', char('t')),
+                value('\x0B', char('v')),
+            )),
+        ),
         // Printable characters except double quote, backslash, and equals
         nom::character::complete::satisfy(|c| {
             let n = c as u32;
@@ -160,9 +205,13 @@ pub(super) fn posix_env_var(input: Input<'_>) -> ParseResult<'_, String> {
 }
 
 /// `missing` keyword — only needs to not be a prefix of an identifier
-pub(super) fn missing_import(input: Input<'_>) -> ParseResult<'_, ImportTarget<Expr>> {
+pub(super) fn missing_import(
+    input: Input<'_>,
+) -> ParseResult<'_, ImportTarget<Expr>> {
     let (rest, _) = tag("missing")(input)?;
-    if rest.fragment.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '/') {
+    if rest.fragment.starts_with(|c: char| {
+        c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '/'
+    }) {
         return Err(tag_err(input));
     }
     Ok((rest, ImportTarget::Missing))
@@ -177,29 +226,36 @@ pub(super) fn import_hash(input: Input<'_>) -> ParseResult<'_, Hash> {
         take_while1(|c: char| c.is_ascii_hexdigit()),
     ))(rest)?;
     // Reject if followed by more alphanumeric chars (truncated match)
-    if rest.fragment.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
+    if rest
+        .fragment
+        .starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+    {
         return Err(nom::Err::Failure(nom::error::VerboseError {
-            errors: alloc::vec![(rest, nom::error::VerboseErrorKind::Context(
-                "Integrity hash contains non-hex characters"
-            ))],
+            errors: alloc::vec![(
+                rest,
+                nom::error::VerboseErrorKind::Context(
+                    "Integrity hash contains non-hex characters"
+                )
+            )],
         }));
     }
-    let bytes = hex::decode(hex_str.fragment).map_err(|_| nom::Err::Failure(nom::error::VerboseError {
-        errors: alloc::vec![(input, nom::error::VerboseErrorKind::Context(
-            "Integrity hash must be exactly 64 hex digits"
-        ))],
-    }))?;
+    let bytes = hex::decode(hex_str.fragment).map_err(|_| {
+        nom::Err::Failure(nom::error::VerboseError {
+            errors: alloc::vec![(
+                input,
+                nom::error::VerboseErrorKind::Context(
+                    "Integrity hash must be exactly 64 hex digits"
+                )
+            )],
+        })
+    })?;
     Ok((rest, Hash::SHA256(bytes.into())))
 }
 
 /// Full import expression: location hash? (as Text | as Location)?
 pub(super) fn import_expr(input: Input<'_>) -> ParseResult<'_, Expr> {
-    let (rest, location) = alt((
-        http_import,
-        local_import,
-        env_import,
-        missing_import,
-    ))(input)?;
+    let (rest, location) =
+        alt((http_import, local_import, env_import, missing_import))(input)?;
 
     let (rest, hash) = opt(preceded(ws1, import_hash))(rest)?;
 
@@ -222,4 +278,3 @@ pub(super) fn import_expr(input: Input<'_>) -> ParseResult<'_, Expr> {
     };
     Ok((rest, spanned(input, rest, ExprKind::Import(import))))
 }
-

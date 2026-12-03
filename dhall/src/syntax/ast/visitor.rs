@@ -1,5 +1,5 @@
-use itertools::Itertools;
 use core::iter::FromIterator;
+use itertools::Itertools;
 
 use crate::syntax::*;
 

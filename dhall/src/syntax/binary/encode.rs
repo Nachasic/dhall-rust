@@ -1,5 +1,5 @@
-use alloc::vec;
 use alloc::string::ToString;
+use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::builtins::Builtin;
@@ -251,8 +251,12 @@ impl minicbor::Encode<()> for Expr {
                 enc.array(ls.len() as u64)?;
                 for component in ls {
                     match component {
-                        PathComponent::Label(l) => l.as_ref().encode(enc, ctx)?,
-                        PathComponent::DescendOptional => 0u64.encode(enc, ctx)?,
+                        PathComponent::Label(l) => {
+                            l.as_ref().encode(enc, ctx)?
+                        }
+                        PathComponent::DescendOptional => {
+                            0u64.encode(enc, ctx)?
+                        }
                     }
                 }
                 y.encode(enc, ctx)?;

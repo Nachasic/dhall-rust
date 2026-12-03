@@ -100,8 +100,12 @@ impl TestFile {
     /// Parse the target file
     pub fn parse(&self) -> Result<Parsed> {
         Ok(match self {
-            TestFile::Source(_) => dhall_engine::parse::parse_file(&self.path())?,
-            TestFile::Binary(_) => dhall_engine::parse::parse_binary_file(&self.path())?,
+            TestFile::Source(_) => {
+                dhall_engine::parse::parse_file(&self.path())?
+            }
+            TestFile::Binary(_) => {
+                dhall_engine::parse::parse_binary_file(&self.path())?
+            }
             TestFile::UI(_) => {
                 return Err(
                     TestError("Can't parse a UI test file".to_string()).into()
@@ -111,10 +115,16 @@ impl TestFile {
     }
     /// Parse and resolve the target file
     pub fn resolve<'cx>(&self, cx: Ctxt<'cx>) -> Result<Resolved<'cx>> {
-        Ok(self.parse()?.resolve_with_fetcher(cx, Box::new(dhall_engine::DefaultFetcher))?)
+        Ok(self
+            .parse()?
+            .resolve_with_fetcher(cx, Box::new(dhall_engine::DefaultFetcher))?)
     }
     /// Parse and resolve with a custom fetcher
-    pub fn resolve_with_fetcher<'cx>(&self, cx: Ctxt<'cx>, fetcher: Box<dyn dhall::semantics::ImportFetcher>) -> Result<Resolved<'cx>> {
+    pub fn resolve_with_fetcher<'cx>(
+        &self,
+        cx: Ctxt<'cx>,
+        fetcher: Box<dyn dhall::semantics::ImportFetcher>,
+    ) -> Result<Resolved<'cx>> {
         Ok(self.parse()?.resolve_with_fetcher(cx, fetcher)?)
     }
     /// Parse, resolve and tck the target file
@@ -126,8 +136,15 @@ impl TestFile {
         Ok(self.typecheck(cx)?.normalize(cx))
     }
     /// Parse, resolve (with custom fetcher), tck and normalize the target file
-    pub fn normalize_with_fetcher<'cx>(&self, cx: Ctxt<'cx>, fetcher: Box<dyn dhall::semantics::ImportFetcher>) -> Result<Normalized<'cx>> {
-        Ok(self.resolve_with_fetcher(cx, fetcher)?.typecheck(cx)?.normalize(cx))
+    pub fn normalize_with_fetcher<'cx>(
+        &self,
+        cx: Ctxt<'cx>,
+        fetcher: Box<dyn dhall::semantics::ImportFetcher>,
+    ) -> Result<Normalized<'cx>> {
+        Ok(self
+            .resolve_with_fetcher(cx, fetcher)?
+            .typecheck(cx)?
+            .normalize(cx))
     }
 
     /// Parse, resolve (with custom fetcher + origin headers), tck and normalize
@@ -139,7 +156,11 @@ impl TestFile {
         origin_headers: dhall::semantics::OriginHeadersMap,
     ) -> Result<Normalized<'cx>> {
         let parsed = self.parse()?;
-        let resolved = parsed.resolve_with_fetcher_and_origin_headers(cx, fetcher, origin_headers)?;
+        let resolved = parsed.resolve_with_fetcher_and_origin_headers(
+            cx,
+            fetcher,
+            origin_headers,
+        )?;
         Ok(resolved.typecheck(cx)?.normalize(cx))
     }
 
@@ -152,7 +173,11 @@ impl TestFile {
         origin_headers: dhall::semantics::OriginHeadersMap,
     ) -> Result<Resolved<'cx>> {
         let parsed = self.parse()?;
-        Ok(parsed.resolve_with_fetcher_and_origin_headers(cx, fetcher, origin_headers)?)
+        Ok(parsed.resolve_with_fetcher_and_origin_headers(
+            cx,
+            fetcher,
+            origin_headers,
+        )?)
     }
 
     /// Parse and resolve with custom fetcher + raw DHALL_HEADERS string
@@ -163,7 +188,11 @@ impl TestFile {
         raw_headers: String,
     ) -> Result<Resolved<'cx>> {
         let parsed = self.parse()?;
-        Ok(parsed.resolve_with_fetcher_and_raw_origin_headers(cx, fetcher, raw_headers)?)
+        Ok(parsed.resolve_with_fetcher_and_raw_origin_headers(
+            cx,
+            fetcher,
+            raw_headers,
+        )?)
     }
 
     /// Parse, resolve (with custom fetcher + raw origin headers), tck and normalize
@@ -173,7 +202,14 @@ impl TestFile {
         fetcher: Box<dyn dhall::semantics::ImportFetcher>,
         raw_headers: String,
     ) -> Result<Normalized<'cx>> {
-        Ok(self.resolve_with_fetcher_and_raw_origin_headers(cx, fetcher, raw_headers)?.typecheck(cx)?.normalize(cx))
+        Ok(self
+            .resolve_with_fetcher_and_raw_origin_headers(
+                cx,
+                fetcher,
+                raw_headers,
+            )?
+            .typecheck(cx)?
+            .normalize(cx))
     }
 
     /// If UPDATE_TEST_FILES is `true`, we overwrite the output files with our own output.
@@ -689,61 +725,71 @@ fn run_test(test: &SpecTest) -> Result<()> {
             ImportSuccess => {
                 let expr_path = expr.path().to_string_lossy().to_string();
                 // Some import tests expect resolved (not normalized) output
-                let is_resolve_only = expr_path.contains("AlternativeWithVariable")
+                let is_resolve_only = expr_path
+                    .contains("AlternativeWithVariable")
                     || expr_path.contains("ImportRelativeToHome")
                     || expr_path.contains("DontCacheIfHash");
                 if is_resolve_only {
                     let typed = expr.typecheck(cx)?;
                     expected.compare(typed.as_hir().to_expr_noopts(cx))?;
                 } else {
-                let normalized = if expr_path.contains("cors/") {
-                    expr.normalize_with_fetcher(cx, Box::new(make_cors_mock_fetcher()))?
-                } else if is_header_test(&expr_path) {
-                    // Load ENV file if present
-                    let env_file_path = expr_path.replace("A.dhall", "ENV");
-                    let env_dhall_path = format!("{}.dhall", env_file_path);
-                    let env_full_path = PathBuf::from(&env_dhall_path);
-                    let raw_headers = if env_full_path.is_file() {
-                        let env_content = read_to_string(&env_full_path).unwrap_or_default();
-                        let env_vars = parse_env_tomap(&env_content);
-                        // Set environment variables for this test
-                        for (k, v) in &env_vars {
-                            if k != "DHALL_HEADERS" {
-                                env::set_var(k, v);
+                    let normalized = if expr_path.contains("cors/") {
+                        expr.normalize_with_fetcher(
+                            cx,
+                            Box::new(make_cors_mock_fetcher()),
+                        )?
+                    } else if is_header_test(&expr_path) {
+                        // Load ENV file if present
+                        let env_file_path = expr_path.replace("A.dhall", "ENV");
+                        let env_dhall_path = format!("{}.dhall", env_file_path);
+                        let env_full_path = PathBuf::from(&env_dhall_path);
+                        let raw_headers = if env_full_path.is_file() {
+                            let env_content = read_to_string(&env_full_path)
+                                .unwrap_or_default();
+                            let env_vars = parse_env_tomap(&env_content);
+                            // Set environment variables for this test
+                            for (k, v) in &env_vars {
+                                if k != "DHALL_HEADERS" {
+                                    env::set_var(k, v);
+                                }
                             }
+                            env_vars.get("DHALL_HEADERS").cloned()
+                        } else {
+                            None
+                        };
+                        match raw_headers {
+                            Some(dh) => expr
+                                .normalize_with_fetcher_and_raw_origin_headers(
+                                    cx,
+                                    Box::new(make_headers_mock_fetcher()),
+                                    dh,
+                                )?,
+                            None => expr.normalize_with_fetcher(
+                                cx,
+                                Box::new(make_headers_mock_fetcher()),
+                            )?,
                         }
-                        env_vars.get("DHALL_HEADERS").cloned()
                     } else {
-                        None
+                        expr.normalize(cx)?
                     };
-                    match raw_headers {
-                        Some(dh) => expr.normalize_with_fetcher_and_raw_origin_headers(
-                            cx,
-                            Box::new(make_headers_mock_fetcher()),
-                            dh,
-                        )?,
-                        None => expr.normalize_with_fetcher(
-                            cx,
-                            Box::new(make_headers_mock_fetcher()),
-                        )?,
-                    }
-                } else {
-                    expr.normalize(cx)?
-                };
-                expected.compare(normalized.to_expr(cx))?;
+                    expected.compare(normalized.to_expr(cx))?;
                 }
             }
             ImportFailure => {
                 let expr_path = expr.path().to_string_lossy().to_string();
                 let err = if expr_path.contains("cors/") {
-                    unwrap_err(expr.resolve_with_fetcher(cx, Box::new(make_cors_mock_fetcher())))?
+                    unwrap_err(expr.resolve_with_fetcher(
+                        cx,
+                        Box::new(make_cors_mock_fetcher()),
+                    ))?
                 } else if is_header_test(&expr_path) {
                     // Load ENV file if present
                     let env_file_path = expr_path.replace(".dhall", "ENV");
                     let env_dhall_path = format!("{}.dhall", env_file_path);
                     let env_full_path = PathBuf::from(&env_dhall_path);
                     let raw_headers = if env_full_path.is_file() {
-                        let env_content = read_to_string(&env_full_path).unwrap_or_default();
+                        let env_content =
+                            read_to_string(&env_full_path).unwrap_or_default();
                         let env_vars = parse_env_tomap(&env_content);
                         for (k, v) in &env_vars {
                             if k != "DHALL_HEADERS" {
@@ -755,11 +801,13 @@ fn run_test(test: &SpecTest) -> Result<()> {
                         None
                     };
                     match raw_headers {
-                        Some(dh) => unwrap_err(expr.resolve_with_fetcher_and_raw_origin_headers(
-                            cx,
-                            Box::new(make_headers_mock_fetcher()),
-                            dh,
-                        ))?,
+                        Some(dh) => unwrap_err(
+                            expr.resolve_with_fetcher_and_raw_origin_headers(
+                                cx,
+                                Box::new(make_headers_mock_fetcher()),
+                                dh,
+                            ),
+                        )?,
                         None => unwrap_err(expr.resolve_with_fetcher(
                             cx,
                             Box::new(make_headers_mock_fetcher()),
@@ -820,7 +868,10 @@ fn run_test(test: &SpecTest) -> Result<()> {
 /// Build a `MockHttpFetcher` pre-loaded with the URLs needed by the CORS spec tests.
 fn make_cors_mock_fetcher() -> dhall_engine::MockHttpFetcher {
     let cors_all = &[("access-control-allow-origin", "*")];
-    let cors_github = &[("access-control-allow-origin", "https://raw.githubusercontent.com")];
+    let cors_github = &[(
+        "access-control-allow-origin",
+        "https://raw.githubusercontent.com",
+    )];
     let no_cors: &[(&str, &str)] = &[];
 
     dhall_engine::MockHttpFetcher::new()
@@ -1007,7 +1058,9 @@ fn parse_env_tomap(content: &str) -> std::collections::HashMap<String, String> {
             Ok(p) => p,
             Err(_) => return,
         };
-        let resolved = match parsed.resolve_with_fetcher(cx, Box::new(dhall_engine::DefaultFetcher)) {
+        let resolved = match parsed
+            .resolve_with_fetcher(cx, Box::new(dhall_engine::DefaultFetcher))
+        {
             Ok(r) => r,
             Err(_) => return,
         };
@@ -1027,13 +1080,18 @@ fn parse_env_tomap(content: &str) -> std::collections::HashMap<String, String> {
 fn text_lit_to_string(expr: &dhall::syntax::Expr) -> Option<String> {
     use dhall::syntax::ExprKind;
     match expr.kind() {
-        ExprKind::TextLit(t) if t.tail().is_empty() => Some(t.head().to_string()),
+        ExprKind::TextLit(t) if t.tail().is_empty() => {
+            Some(t.head().to_string())
+        }
         _ => None,
     }
 }
 
 /// Extract env vars from a normalized Dhall expression representing `toMap { ... }`.
-fn extract_env_vars_from_expr(expr: &dhall::syntax::Expr, result: &mut std::collections::HashMap<String, String>) {
+fn extract_env_vars_from_expr(
+    expr: &dhall::syntax::Expr,
+    result: &mut std::collections::HashMap<String, String>,
+) {
     use dhall::syntax::{ExprKind, Label};
     let map_key: Label = "mapKey".into();
     let map_value: Label = "mapValue".into();
@@ -1041,9 +1099,11 @@ fn extract_env_vars_from_expr(expr: &dhall::syntax::Expr, result: &mut std::coll
         ExprKind::NEListLit(items) => {
             for item in items {
                 if let ExprKind::RecordLit(fields) = item.kind() {
-                    let key = fields.get(&map_key)
+                    let key = fields
+                        .get(&map_key)
                         .and_then(|e| text_lit_to_string(e));
-                    let value = fields.get(&map_value)
+                    let value = fields
+                        .get(&map_value)
                         .and_then(|e| text_lit_to_string(e));
                     if let (Some(k), Some(v)) = (key, value) {
                         result.insert(k, v);

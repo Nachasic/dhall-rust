@@ -31,7 +31,9 @@ use crate::error::{Error, TypeError};
 use crate::semantics::parse;
 use crate::semantics::resolve;
 use crate::semantics::resolve::ImportLocation;
-use crate::semantics::{typecheck, typecheck_with, Hir, ImportFetcher, Nir, Tir, Type};
+use crate::semantics::{
+    typecheck, typecheck_with, Hir, ImportFetcher, Nir, Tir, Type,
+};
 use crate::syntax::Expr;
 
 pub use ctxt::*;
@@ -99,7 +101,12 @@ impl Parsed {
         fetcher: Box<dyn ImportFetcher>,
         origin_headers: semantics::OriginHeadersMap,
     ) -> Result<Resolved<'cx>, Error> {
-        resolve::resolve_with_fetcher_and_origin_headers(cx, self, fetcher, origin_headers)
+        resolve::resolve_with_fetcher_and_origin_headers(
+            cx,
+            self,
+            fetcher,
+            origin_headers,
+        )
     }
 
     /// Resolve with a custom fetcher and raw DHALL_HEADERS string (lazy evaluation).
@@ -109,7 +116,12 @@ impl Parsed {
         fetcher: Box<dyn ImportFetcher>,
         raw_headers: String,
     ) -> Result<Resolved<'cx>, Error> {
-        resolve::resolve_with_fetcher_and_raw_origin_headers(cx, self, fetcher, raw_headers)
+        resolve::resolve_with_fetcher_and_raw_origin_headers(
+            cx,
+            self,
+            fetcher,
+            raw_headers,
+        )
     }
 
     /// Like `resolve_with_fetcher`, but also pre-populates extra names.
@@ -157,12 +169,18 @@ pub fn expr_to_hir<'cx>(
             Some(alpha) => HirKind::Var(alpha),
             None => HirKind::MissingVar(v.clone()),
         },
-        syntax::ExprKind::Builtin(b) => HirKind::Expr(syntax::ExprKind::Builtin(*b)),
+        syntax::ExprKind::Builtin(b) => {
+            HirKind::Expr(syntax::ExprKind::Builtin(*b))
+        }
         other => {
             let mapped = other.map_ref_maybe_binder(|binder, sub| {
-                if let Some(label) = binder { env.insert_mut(label); }
+                if let Some(label) = binder {
+                    env.insert_mut(label);
+                }
                 let hir = expr_to_hir(sub, env);
-                if binder.is_some() { env.remove_mut(); }
+                if binder.is_some() {
+                    env.remove_mut();
+                }
                 hir
             });
             HirKind::Expr(mapped)
@@ -189,7 +207,9 @@ impl<'cx> Resolved<'cx> {
         &self,
         ty_env: &semantics::TyEnv<'cx>,
     ) -> Result<Typed<'cx>, TypeError> {
-        Ok(Typed::from_tir(semantics::type_with(ty_env, &self.0, None)?))
+        Ok(Typed::from_tir(semantics::type_with(
+            ty_env, &self.0, None,
+        )?))
     }
     /// Converts a value back to the corresponding AST expression.
     pub fn to_expr(&self, cx: Ctxt<'cx>) -> Expr {

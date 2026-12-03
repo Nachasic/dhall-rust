@@ -1,21 +1,15 @@
-extern crate proc_macro;
-extern crate syn;
-extern crate quote;
 extern crate dhall_types;
+extern crate proc_macro;
 extern crate proc_macro2;
+extern crate quote;
+extern crate syn;
 
-use proc_macro::{TokenStream};
-use syn::{
-    parse_macro_input,
-    Data,
-    DeriveInput,
-    Ident,
-    Fields,
-    FieldsNamed,
-    DataEnum,
-    DataUnion
-};
+use proc_macro::TokenStream;
 use quote::quote;
+use syn::{
+    parse_macro_input, Data, DataEnum, DataUnion, DeriveInput, Fields,
+    FieldsNamed, Ident,
+};
 
 fn dhall_type_for_struct_unit(name: &Ident) -> proc_macro2::TokenStream {
     let name_str = name.to_string();
@@ -29,7 +23,10 @@ fn dhall_type_for_struct_unit(name: &Ident) -> proc_macro2::TokenStream {
     }
 }
 
-fn dhall_type_for_struct_named(name: &Ident, fields: &FieldsNamed) -> proc_macro2::TokenStream {
+fn dhall_type_for_struct_named(
+    name: &Ident,
+    fields: &FieldsNamed,
+) -> proc_macro2::TokenStream {
     let name_str = name.to_string();
     let fields_processed = fields.named.iter().map( |field| {
         // Field identifiers are always safe to unwrap inside named structs
@@ -63,18 +60,12 @@ pub fn derive_dhall_type(input: TokenStream) -> TokenStream {
     let name = &input.ident;
 
     TokenStream::from(match &input.data {
-        Data::Struct(data_struct) => {
-            match &data_struct.fields {
-                Fields::Unit => dhall_type_for_struct_unit(name),
-                Fields::Named(fields) => dhall_type_for_struct_named(name, fields),
-                Fields::Unnamed(_) => unimplemented!()
-            }
-        }
-        Data::Enum(data_enum) => {
-            handle_enum(name, data_enum)
-        }
-        Data::Union(data_union) => {
-            handle_union(name, data_union)
-        }
+        Data::Struct(data_struct) => match &data_struct.fields {
+            Fields::Unit => dhall_type_for_struct_unit(name),
+            Fields::Named(fields) => dhall_type_for_struct_named(name, fields),
+            Fields::Unnamed(_) => unimplemented!(),
+        },
+        Data::Enum(data_enum) => handle_enum(name, data_enum),
+        Data::Union(data_union) => handle_union(name, data_union),
     })
 }

@@ -77,7 +77,10 @@ pub enum CacheError {
 
 impl Error {
     pub fn new(kind: ErrorKind) -> Self {
-        Error { kind, recoverable: false }
+        Error {
+            kind,
+            recoverable: false,
+        }
     }
     /// Returns true if this error represents an absent import that the `?`
     /// operator should recover from. Only missing imports are recoverable;
@@ -88,10 +91,14 @@ impl Error {
         }
         match &self.kind {
             ErrorKind::Resolve(
-                ImportError::Missing | ImportError::MissingEnvVar | ImportError::MissingHome
+                ImportError::Missing
+                | ImportError::MissingEnvVar
+                | ImportError::MissingHome,
             ) => true,
             #[cfg(all(not(target_arch = "wasm32"), feature = "std"))]
-            ErrorKind::IO(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+            ErrorKind::IO(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                true
+            }
             _ => false,
         }
     }
@@ -114,9 +121,15 @@ impl core::fmt::Display for ImportError {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         match self {
             ImportError::Missing => write!(f, "missing import"),
-            ImportError::MissingEnvVar => write!(f, "environment variable not set"),
-            ImportError::MissingHome => write!(f, "could not determine home directory"),
-            ImportError::SanityCheck => write!(f, "import violated sanity check"),
+            ImportError::MissingEnvVar => {
+                write!(f, "environment variable not set")
+            }
+            ImportError::MissingHome => {
+                write!(f, "could not determine home directory")
+            }
+            ImportError::SanityCheck => {
+                write!(f, "import violated sanity check")
+            }
             ImportError::UnexpectedImport(_) => write!(f, "unexpected import"),
             ImportError::ImportCycle(stack, location) => {
                 write!(f, "import cycle detected: ")?;

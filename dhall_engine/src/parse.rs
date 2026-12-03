@@ -31,9 +31,10 @@ pub fn parse_remote(url: url::Url) -> Result<Parsed, Error> {
     let response = crate::fetcher::download_http(url.clone(), &[])?;
     let body = match response.content {
         dhall::semantics::ImportContent::Text(s) => s,
-        dhall::semantics::ImportContent::Bytes(b) => {
-            String::from_utf8(b).map_err(|_| dhall::error::Error::from(dhall::error::ImportError::Missing))?
-        }
+        dhall::semantics::ImportContent::Bytes(b) => String::from_utf8(b)
+            .map_err(|_| {
+                dhall::error::Error::from(dhall::error::ImportError::Missing)
+            })?,
     };
     let expr = dhall::syntax::parse_expr(&body)?;
     let root = dhall::semantics::ImportLocation::remote_dhall_code(url);

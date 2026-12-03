@@ -49,7 +49,12 @@ impl MockHttpFetcher {
     }
 
     /// Register a URL with a static body and response headers.
-    pub fn with_url(mut self, url: &str, body: &str, headers: &[(&str, &str)]) -> Self {
+    pub fn with_url(
+        mut self,
+        url: &str,
+        body: &str,
+        headers: &[(&str, &str)],
+    ) -> Self {
         self.mock_urls.insert(
             url.to_string(),
             MockResponse {

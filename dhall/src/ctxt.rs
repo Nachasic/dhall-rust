@@ -1,8 +1,8 @@
-use core::cell::RefCell;
+use alloc::sync::Arc;
 use core::cell::Cell;
+use core::cell::RefCell;
 use core::marker::PhantomData;
 use core::ops::{Deref, Index};
-use alloc::sync::Arc;
 
 /// Append-only vector that allows pushing through a shared reference.
 /// Items are boxed so references to them remain stable.
@@ -13,7 +13,9 @@ struct AppendVec<T> {
 
 impl<T> AppendVec<T> {
     fn new() -> Self {
-        AppendVec { inner: RefCell::new(Vec::new()) }
+        AppendVec {
+            inner: RefCell::new(Vec::new()),
+        }
     }
     fn len(&self) -> usize {
         self.inner.borrow().len()
@@ -38,7 +40,7 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::semantics::{Import, ImportLocation, ImportNode, Hir, Nir};
+use crate::semantics::{Hir, Import, ImportLocation, ImportNode, Nir};
 use crate::syntax::Span;
 use crate::Typed;
 
@@ -120,7 +122,11 @@ impl<'cx> Ctxt<'cx> {
     }
 
     /// Look up a field within a scoped group. Returns the field's handler index within the group.
-    pub fn scoped_group_field(&self, group_id: usize, field: &str) -> Option<usize> {
+    pub fn scoped_group_field(
+        &self,
+        group_id: usize,
+        field: &str,
+    ) -> Option<usize> {
         self.0.scoped_builtin_groups[group_id]
             .entries
             .iter()
@@ -166,7 +172,9 @@ impl<'cx> core::fmt::Debug for Ctxt<'cx> {
 
 /// All Ctxt values within a session point to the same arena.
 impl<'cx> PartialEq for Ctxt<'cx> {
-    fn eq(&self, _other: &Self) -> bool { true }
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
 }
 impl<'cx> Eq for Ctxt<'cx> {}
 

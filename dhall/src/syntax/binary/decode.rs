@@ -1,10 +1,10 @@
-use itertools::Itertools;
+use alloc::borrow::ToOwned;
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use alloc::borrow::ToOwned;
 use core::iter::FromIterator;
+use itertools::Itertools;
 
 use crate::error::DecodeError;
 use crate::operations::{OpKind, PathComponent};
@@ -549,7 +549,9 @@ fn cbor_value_to_dhall(data: &Value) -> Result<DecodedExpr, DecodeError> {
                     Array(labels) => labels
                         .iter()
                         .map(|item| match item {
-                            String(s) => Ok(PathComponent::Label(Label::from(s.as_str()))),
+                            String(s) => Ok(PathComponent::Label(Label::from(
+                                s.as_str(),
+                            ))),
                             U64(0) => Ok(PathComponent::DescendOptional),
                             _ => Err(DecodeError::WrongFormatError(
                                 "with path component".to_owned(),
@@ -566,30 +568,97 @@ fn cbor_value_to_dhall(data: &Value) -> Result<DecodedExpr, DecodeError> {
             }
             // Date literal: [30, YYYY, MM, DD]
             [U64(30), year, month, day] => {
-                let y = match year { U64(v) => *v as u16, I64(v) => *v as u16, _ => return Err(DecodeError::WrongFormatError("date year".to_owned())) };
-                let m = match month { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("date month".to_owned())) };
-                let d = match day { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("date day".to_owned())) };
+                let y = match year {
+                    U64(v) => *v as u16,
+                    I64(v) => *v as u16,
+                    _ => {
+                        return Err(DecodeError::WrongFormatError(
+                            "date year".to_owned(),
+                        ))
+                    }
+                };
+                let m = match month {
+                    U64(v) => *v as u8,
+                    I64(v) => *v as u8,
+                    _ => {
+                        return Err(DecodeError::WrongFormatError(
+                            "date month".to_owned(),
+                        ))
+                    }
+                };
+                let d = match day {
+                    U64(v) => *v as u8,
+                    I64(v) => *v as u8,
+                    _ => {
+                        return Err(DecodeError::WrongFormatError(
+                            "date day".to_owned(),
+                        ))
+                    }
+                };
                 ExprKind::Num(NumKind::DateLit(y, m, d))
             }
             // Time literal: [31, hh, mm, Tag4(e, m)]
             [U64(31), hours, minutes, seconds] => {
-                let h = match hours { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("time hours".to_owned())) };
-                let min = match minutes { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("time minutes".to_owned())) };
+                let h = match hours {
+                    U64(v) => *v as u8,
+                    I64(v) => *v as u8,
+                    _ => {
+                        return Err(DecodeError::WrongFormatError(
+                            "time hours".to_owned(),
+                        ))
+                    }
+                };
+                let min = match minutes {
+                    U64(v) => *v as u8,
+                    I64(v) => *v as u8,
+                    _ => {
+                        return Err(DecodeError::WrongFormatError(
+                            "time minutes".to_owned(),
+                        ))
+                    }
+                };
                 let (mantissa, exponent) = match seconds {
                     Tag4(e, m) => {
                         let exp = (-e) as u32;
                         let mant = *m as u64;
                         (mant, exp)
                     }
-                    _ => return Err(DecodeError::WrongFormatError("time seconds must be Tag4".to_owned())),
+                    _ => {
+                        return Err(DecodeError::WrongFormatError(
+                            "time seconds must be Tag4".to_owned(),
+                        ))
+                    }
                 };
                 ExprKind::Num(NumKind::TimeLit(h, min, mantissa, exponent))
             }
             // TimeZone literal: [32, sign, HH, MM]
             [U64(32), sign, hours, minutes] => {
-                let positive = match sign { Bool(b) => *b, _ => return Err(DecodeError::WrongFormatError("timezone sign".to_owned())) };
-                let h = match hours { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("timezone hours".to_owned())) };
-                let m = match minutes { U64(v) => *v as u8, I64(v) => *v as u8, _ => return Err(DecodeError::WrongFormatError("timezone minutes".to_owned())) };
+                let positive = match sign {
+                    Bool(b) => *b,
+                    _ => {
+                        return Err(DecodeError::WrongFormatError(
+                            "timezone sign".to_owned(),
+                        ))
+                    }
+                };
+                let h = match hours {
+                    U64(v) => *v as u8,
+                    I64(v) => *v as u8,
+                    _ => {
+                        return Err(DecodeError::WrongFormatError(
+                            "timezone hours".to_owned(),
+                        ))
+                    }
+                };
+                let m = match minutes {
+                    U64(v) => *v as u8,
+                    I64(v) => *v as u8,
+                    _ => {
+                        return Err(DecodeError::WrongFormatError(
+                            "timezone minutes".to_owned(),
+                        ))
+                    }
+                };
                 ExprKind::Num(NumKind::TimeZoneLit(positive, h, m))
             }
             // Bytes literal: [33, <cbor bytes>]

@@ -1,28 +1,45 @@
+use super::input::Input;
+use super::labels::{is_builtin_name, RESERVED};
 use alloc::format;
 use alloc::string::{String, ToString};
-use super::input::Input;
-use super::labels::{RESERVED, is_builtin_name};
 
-pub(super) fn diagnose_leftover(remaining: &str, _had_leading_ws: bool, before: &str) -> String {
+pub(super) fn diagnose_leftover(
+    remaining: &str,
+    _had_leading_ws: bool,
+    before: &str,
+) -> String {
     let trimmed = remaining.trim_start();
-    if trimmed.starts_with('(') && !remaining.starts_with(|c: char| c.is_whitespace()) {
+    if trimmed.starts_with('(')
+        && !remaining.starts_with(|c: char| c.is_whitespace())
+    {
         "function application requires a space before `(` (e.g. `f (x)` not `f(x)`)".into()
     } else if trimmed.starts_with(':') && !trimmed.starts_with("::") {
-        if before.ends_with(" sha256") || before.ends_with("\tsha256") || before.ends_with("\nsha256") || before == "sha256" {
+        if before.ends_with(" sha256")
+            || before.ends_with("\tsha256")
+            || before.ends_with("\nsha256")
+            || before == "sha256"
+        {
             "`sha256:` integrity hash must be attached to an import, not a parenthesized expression; move it inside the parentheses".into()
         } else {
             let after_colon = &trimmed[1..];
-            if after_colon.starts_with(|c: char| c.is_whitespace()) || after_colon.is_empty() {
+            if after_colon.starts_with(|c: char| c.is_whitespace())
+                || after_colon.is_empty()
+            {
                 "unexpected `:` — type annotations are not allowed at this position; try parenthesizing the expression".into()
             } else {
                 "type annotation requires whitespace after `:` (e.g. `x : T` not `x :T`)".into()
             }
         }
-    } else if trimmed.starts_with("with") && trimmed[4..].starts_with(|c: char| !c.is_alphanumeric() && c != '_') {
+    } else if trimmed.starts_with("with")
+        && trimmed[4..].starts_with(|c: char| !c.is_alphanumeric() && c != '_')
+    {
         "`with` cannot be used at this precedence level; try parenthesizing the left-hand side".into()
     } else if trimmed.starts_with('+') && !trimmed.starts_with("++") {
-        "the `+` operator requires whitespace on both sides (e.g. `x + y`)".into()
-    } else if trimmed.starts_with("Some") && trimmed[4..].starts_with(|c: char| !c.is_alphanumeric() && c != '_') {
+        "the `+` operator requires whitespace on both sides (e.g. `x + y`)"
+            .into()
+    } else if trimmed.starts_with("Some")
+        && trimmed[4..].starts_with(|c: char| !c.is_alphanumeric() && c != '_')
+    {
         "`Some` is a keyword and cannot be used as a function argument; try parenthesizing it".into()
     } else if trimmed.starts_with(".{") && trimmed.contains(':') {
         "projection by type requires parentheses: use `r.(T)` instead of `r.{ x: T }`".into()
@@ -33,7 +50,10 @@ pub(super) fn diagnose_leftover(remaining: &str, _had_leading_ws: bool, before: 
 
 /// Format a VerboseError into a human-readable message with line/column info,
 /// source context, and a caret pointing at the error position.
-pub(super) fn format_verbose_error(input: &str, err: &nom::error::VerboseError<Input<'_>>) -> String {
+pub(super) fn format_verbose_error(
+    input: &str,
+    err: &nom::error::VerboseError<Input<'_>>,
+) -> String {
     use nom::error::VerboseErrorKind;
 
     // Find the deepest (most specific) error position — prefer the context
@@ -41,13 +61,17 @@ pub(super) fn format_verbose_error(input: &str, err: &nom::error::VerboseError<I
     // When multiple contexts have the same position, prefer the last one
     // (outermost wrapper, which is typically more descriptive), unless
     // it's the generic "expression" context.
-    let (err_input, kind) = err.errors.iter()
+    let (err_input, kind) = err
+        .errors
+        .iter()
         .filter(|(_, k)| matches!(k, VerboseErrorKind::Context(_)))
         .min_by(|(a, ka), (b, kb)| {
             a.fragment.len().cmp(&b.fragment.len()).then_with(|| {
                 // At the same position, prefer non-"expression" contexts
-                let a_generic = matches!(ka, VerboseErrorKind::Context("expression"));
-                let b_generic = matches!(kb, VerboseErrorKind::Context("expression"));
+                let a_generic =
+                    matches!(ka, VerboseErrorKind::Context("expression"));
+                let b_generic =
+                    matches!(kb, VerboseErrorKind::Context("expression"));
                 match (a_generic, b_generic) {
                     (true, false) => core::cmp::Ordering::Greater,
                     (false, true) => core::cmp::Ordering::Less,
@@ -66,7 +90,10 @@ pub(super) fn format_verbose_error(input: &str, err: &nom::error::VerboseError<I
 
     // Extract the source line
     let line_start = last_nl;
-    let line_end = input[offset..].find('\n').map(|i| offset + i).unwrap_or(input.len());
+    let line_end = input[offset..]
+        .find('\n')
+        .map(|i| offset + i)
+        .unwrap_or(input.len());
     let source_line = &input[line_start..line_end];
 
     // Build the caret indicator
@@ -75,7 +102,9 @@ pub(super) fn format_verbose_error(input: &str, err: &nom::error::VerboseError<I
 
     // Use the most specific context label (the one that consumed the most input).
     // When tied, prefer non-"expression" contexts, then prefer the last (outermost).
-    let best_context = err.errors.iter()
+    let best_context = err
+        .errors
+        .iter()
         .filter_map(|(i, k)| match k {
             VerboseErrorKind::Context(ctx) => Some((i.fragment.len(), *ctx)),
             _ => None,
@@ -132,16 +161,30 @@ pub(super) fn format_verbose_error(input: &str, err: &nom::error::VerboseError<I
 }
 
 /// When `nonreserved_label` fails, explain why the identifier is rejected.
-pub(super) fn diagnose_bad_label(at: &str, context_msg: &str) -> Option<String> {
+pub(super) fn diagnose_bad_label(
+    at: &str,
+    context_msg: &str,
+) -> Option<String> {
     // Extract the identifier at the error position
-    let word: String = at.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-' || *c == '/').collect();
+    let word: String = at
+        .chars()
+        .take_while(|c| {
+            c.is_ascii_alphanumeric() || *c == '_' || *c == '-' || *c == '/'
+        })
+        .collect();
     if word.is_empty() {
         return None;
     }
     if RESERVED.contains(&word.as_str()) {
-        Some(format!("`{}` is a reserved keyword and cannot be used as a {}", word, context_msg))
+        Some(format!(
+            "`{}` is a reserved keyword and cannot be used as a {}",
+            word, context_msg
+        ))
     } else if is_builtin_name(&word) {
-        Some(format!("`{}` is a builtin and cannot be used as a {}", word, context_msg))
+        Some(format!(
+            "`{}` is a builtin and cannot be used as a {}",
+            word, context_msg
+        ))
     } else {
         None
     }
@@ -154,42 +197,61 @@ pub(super) fn diagnose_atom_failure(at: &str) -> Option<String> {
 
     // [] without type annotation
     if trimmed.starts_with("[]") {
-        return Some("empty list requires a type annotation: `[] : List T`".into());
+        return Some(
+            "empty list requires a type annotation: `[] : List T`".into(),
+        );
     }
 
     // Keywords used bare (without required arguments/structure)
     for (kw, hint) in &[
-        ("merge", "`merge` requires at least two arguments: `merge handler union`"),
+        (
+            "merge",
+            "`merge` requires at least two arguments: `merge handler union`",
+        ),
         ("Some", "`Some` requires an argument: `Some value`"),
         ("toMap", "`toMap` requires an argument: `toMap record`"),
-        ("assert", "`assert` requires a type annotation: `assert : expr`"),
+        (
+            "assert",
+            "`assert` requires a type annotation: `assert : expr`",
+        ),
     ] {
         if trimmed.starts_with(kw) {
             let rest = &trimmed[kw.len()..];
-            if rest.is_empty() || rest.starts_with(|c: char| !c.is_alphanumeric() && c != '_' && c != '-' && c != '/') {
+            if rest.is_empty()
+                || rest.starts_with(|c: char| {
+                    !c.is_alphanumeric() && c != '_' && c != '-' && c != '/'
+                })
+            {
                 return Some((*hint).into());
             }
         }
     }
 
     // Keywords that require whitespace before `(`
-    for (kw, name) in &[
-        ("if", "if"),
-        ("forall", "forall"),
-    ] {
+    for (kw, name) in &[("if", "if"), ("forall", "forall")] {
         if trimmed.starts_with(kw) {
             let rest = &trimmed[kw.len()..];
             if rest.starts_with('(') {
-                return Some(format!("`{}` requires a space before `(` (e.g. `{} (x)`)", name, name));
+                return Some(format!(
+                    "`{}` requires a space before `(` (e.g. `{} (x)`)",
+                    name, name
+                ));
             }
         }
     }
 
     // Lambda without space
     if trimmed.starts_with('\\') || trimmed.starts_with('λ') {
-        let rest = if trimmed.starts_with('\\') { &trimmed[1..] } else { &trimmed['λ'.len_utf8()..] };
+        let rest = if trimmed.starts_with('\\') {
+            &trimmed[1..]
+        } else {
+            &trimmed['λ'.len_utf8()..]
+        };
         if rest.starts_with('(') {
-            return Some("`λ`/`\\` requires a space before `(` (e.g. `\\(x : T) -> x`)".into());
+            return Some(
+                "`λ`/`\\` requires a space before `(` (e.g. `\\(x : T) -> x`)"
+                    .into(),
+            );
         }
     }
 
@@ -211,7 +273,9 @@ pub(super) fn diagnose_atom_failure(at: &str) -> Option<String> {
         }
         if trimmed.starts_with(kw) {
             let rest = &trimmed[kw.len()..];
-            if rest.starts_with(':') || rest.starts_with(' ') && rest.trim_start().starts_with(':') {
+            if rest.starts_with(':')
+                || rest.starts_with(' ') && rest.trim_start().starts_with(':')
+            {
                 return Some(format!("`{}` is a reserved keyword and cannot be used as a field name; use backticks: `` `{}` ``", kw, kw));
             }
         }
@@ -226,21 +290,31 @@ pub(super) fn diagnose_atom_failure(at: &str) -> Option<String> {
     }
 
     // Builtin with de Bruijn index
-    for name in &["True", "False", "Type", "Kind", "Sort",
-                   "Bool", "Natural", "Integer", "Double", "Text",
-                   "List", "Optional", "None"] {
+    for name in &[
+        "True", "False", "Type", "Kind", "Sort", "Bool", "Natural", "Integer",
+        "Double", "Text", "List", "Optional", "None",
+    ] {
         if trimmed.starts_with(name) {
             let rest = &trimmed[name.len()..];
             if rest.starts_with('@') {
-                return Some(format!("`{}` is a builtin and cannot have a de Bruijn index (`@`)", name));
+                return Some(format!(
+                    "`{}` is a builtin and cannot have a de Bruijn index (`@`)",
+                    name
+                ));
             }
         }
     }
 
     // Double out of bounds
-    if trimmed.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '+') {
-        if trimmed.contains('.') || trimmed.contains('e') || trimmed.contains('E') {
-            return Some("double literal is out of the representable range".into());
+    if trimmed.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '+')
+    {
+        if trimmed.contains('.')
+            || trimmed.contains('e')
+            || trimmed.contains('E')
+        {
+            return Some(
+                "double literal is out of the representable range".into(),
+            );
         }
     }
 
@@ -248,11 +322,21 @@ pub(super) fn diagnose_atom_failure(at: &str) -> Option<String> {
     if trimmed.starts_with('{') {
         let inner = trimmed[1..].trim_start();
         // Check for leading comma
-        let inner = if inner.starts_with(',') { inner[1..].trim_start() } else { inner };
+        let inner = if inner.starts_with(',') {
+            inner[1..].trim_start()
+        } else {
+            inner
+        };
         for kw in RESERVED {
             if inner.starts_with(kw) {
                 let after_kw = &inner[kw.len()..];
-                if after_kw.starts_with(|c: char| c == ':' || c == '=' || c == ',' || c == '}' || c.is_whitespace()) {
+                if after_kw.starts_with(|c: char| {
+                    c == ':'
+                        || c == '='
+                        || c == ','
+                        || c == '}'
+                        || c.is_whitespace()
+                }) {
                     return Some(format!("`{}` is a reserved keyword and cannot be used as a record field name; use backticks: `\\`{}\\``", kw, kw));
                 }
             }
@@ -270,9 +354,15 @@ pub(super) fn diagnose_atom_failure(at: &str) -> Option<String> {
     // [ or { with duplicate comma
     if trimmed.starts_with('[') || trimmed.starts_with('{') {
         let inner = trimmed[1..].trim_start();
-        let inner = if inner.starts_with(',') { inner[1..].trim_start() } else { inner };
+        let inner = if inner.starts_with(',') {
+            inner[1..].trim_start()
+        } else {
+            inner
+        };
         if inner.starts_with(',') {
-            return Some("unexpected `,` — duplicate commas are not allowed".into());
+            return Some(
+                "unexpected `,` — duplicate commas are not allowed".into(),
+            );
         }
     }
 
@@ -280,11 +370,19 @@ pub(super) fn diagnose_atom_failure(at: &str) -> Option<String> {
     if trimmed.starts_with('<') {
         let inner = trimmed[1..].trim_start();
         // Skip leading |
-        let inner = if inner.starts_with('|') { inner[1..].trim_start() } else { inner };
+        let inner = if inner.starts_with('|') {
+            inner[1..].trim_start()
+        } else {
+            inner
+        };
         // Look for `label = expr` pattern
         if let Some(eq_pos) = inner.find('=') {
             let before_eq = inner[..eq_pos].trim();
-            if !before_eq.is_empty() && before_eq.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '/') {
+            if !before_eq.is_empty()
+                && before_eq.chars().all(|c| {
+                    c.is_alphanumeric() || c == '_' || c == '-' || c == '/'
+                })
+            {
                 return Some("union literal syntax `< x = value >` is no longer supported; use `(< X : T | ... >).X value` instead".into());
             }
         }
@@ -300,4 +398,3 @@ pub(super) fn diagnose_atom_failure(at: &str) -> Option<String> {
 
     None
 }
-

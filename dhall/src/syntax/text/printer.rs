@@ -1,11 +1,11 @@
-use alloc::format;
-use alloc::string::String;
-use alloc::string::ToString;
 use crate::builtins::Builtin;
 use crate::operations::{BinOp, OpKind, PathComponent};
 use crate::syntax::*;
-use itertools::Itertools;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
 use core::fmt::{self, Display};
+use itertools::Itertools;
 
 // There is a one-to-one correspondence between the formatter and the grammar. Each phase is
 // named after a corresponding grammar group, and the structure of the formatter reflects
@@ -70,7 +70,9 @@ impl UnspannedExpr {
                 b.phase(PrintPhase::BinOp(op)),
             )),
             SomeLit(e) => SomeLit(e.phase(PrintPhase::Import)),
-            Op(ShowConstructor(e)) => Op(ShowConstructor(e.phase(PrintPhase::Import))),
+            Op(ShowConstructor(e)) => {
+                Op(ShowConstructor(e.phase(PrintPhase::Import)))
+            }
             Op(OpKind::App(f, a)) => Op(OpKind::App(
                 f.phase(PrintPhase::App),
                 a.phase(PrintPhase::Import),
@@ -83,9 +85,7 @@ impl UnspannedExpr {
             Op(Completion(a, b)) => {
                 Op(Completion(a.phase(Primitive), b.phase(Primitive)))
             }
-            Op(With(a, ls, b)) => {
-                Op(With(a.phase(PrintPhase::Import), ls, b))
-            }
+            Op(With(a, ls, b)) => Op(With(a.phase(PrintPhase::Import), ls, b)),
             ExprKind::Import(a) => {
                 ExprKind::Import(a.map_ref(|x| x.phase(PrintPhase::Import)))
             }
@@ -174,7 +174,10 @@ fn fmt_label(label: &Label, f: &mut fmt::Formatter) -> Result<(), fmt::Error> {
 }
 
 /// Like `fmt_label` but allows `Some` unquoted (for `with` paths where `any-label-or-some` applies).
-fn fmt_label_or_some(label: &Label, f: &mut fmt::Formatter) -> Result<(), fmt::Error> {
+fn fmt_label_or_some(
+    label: &Label,
+    f: &mut fmt::Formatter,
+) -> Result<(), fmt::Error> {
     let s = String::from(label);
     if s == "Some" {
         write!(f, "Some")
@@ -345,11 +348,25 @@ impl Display for NumKind {
                     let divisor = 10u64.pow(*exponent);
                     let int_part = mantissa / divisor;
                     let frac_part = mantissa % divisor;
-                    write!(f, "{:02}:{:02}:{:02}.{:0>width$}", h, m, int_part, frac_part, width = *exponent as usize)?;
+                    write!(
+                        f,
+                        "{:02}:{:02}:{:02}.{:0>width$}",
+                        h,
+                        m,
+                        int_part,
+                        frac_part,
+                        width = *exponent as usize
+                    )?;
                 }
             }
             TimeZoneLit(positive, h, m) => {
-                write!(f, "{}{:02}:{:02}", if *positive { '+' } else { '-' }, h, m)?;
+                write!(
+                    f,
+                    "{}{:02}:{:02}",
+                    if *positive { '+' } else { '-' },
+                    h,
+                    m
+                )?;
             }
             BytesLit(bytes) => {
                 write!(f, "0x\"")?;

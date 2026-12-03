@@ -521,28 +521,52 @@ pub fn typecheck_operation<'cx>(
                     None => Ok(expr_ty),
                     Some((PathComponent::Label(label), rest)) => {
                         if let RecordType(kts) = current.kind_mut() {
-                            let inner = kts.entry(label.clone()).or_insert_with(|| {
-                                Nir::from_kind(RecordType(HashMap::new()))
-                            });
-                            let new_inner = with_type(env, span, inner.clone(), rest, expr_ty)?;
+                            let inner =
+                                kts.entry(label.clone()).or_insert_with(|| {
+                                    Nir::from_kind(RecordType(HashMap::new()))
+                                });
+                            let new_inner = with_type(
+                                env,
+                                span,
+                                inner.clone(),
+                                rest,
+                                expr_ty,
+                            )?;
                             *inner = new_inner;
                             Ok(current)
                         } else {
-                            return mk_span_err(span.clone(), "WithMustBeRecord");
+                            return mk_span_err(
+                                span.clone(),
+                                "WithMustBeRecord",
+                            );
                         }
                     }
                     Some((PathComponent::DescendOptional, rest)) => {
                         match current.kind() {
                             OptionalType(t) => {
-                                let inner_result = with_type(env, span, t.clone(), rest, expr_ty)?;
+                                let inner_result = with_type(
+                                    env,
+                                    span,
+                                    t.clone(),
+                                    rest,
+                                    expr_ty,
+                                )?;
                                 // The spec says the result type is Optional T (the original T).
                                 // The inner_result must match T for the expression to be well-typed.
                                 if inner_result != *t {
-                                    return mk_span_err(span.clone(), "WithOptionalTypeMismatch");
+                                    return mk_span_err(
+                                        span.clone(),
+                                        "WithOptionalTypeMismatch",
+                                    );
                                 }
                                 Ok(current.clone())
                             }
-                            _ => return mk_span_err(span.clone(), "WithOptionalMustBeOptional"),
+                            _ => {
+                                return mk_span_err(
+                                    span.clone(),
+                                    "WithOptionalMustBeOptional",
+                                )
+                            }
                         }
                     }
                 }

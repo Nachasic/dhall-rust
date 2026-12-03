@@ -17,18 +17,18 @@
 //! 9. `expression` — Top-level expressions (let, lambda, if, etc.)
 //! 10. `errors` — Error formatting and diagnostics
 
-mod input;
-mod helpers;
-mod literals;
-mod labels;
-mod imports;
-mod structure;
 mod application;
-mod operators;
-mod expression;
 mod errors;
+mod expression;
+mod helpers;
+mod imports;
+mod input;
+mod labels;
+mod literals;
+mod operators;
+mod structure;
 #[cfg(test)]
 mod tests;
 
-pub use helpers::ParseError;
 pub use expression::parse_expr;
+pub use helpers::ParseError;

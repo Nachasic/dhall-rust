@@ -4,8 +4,8 @@ use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
-use hashbrown::HashMap;
 use core::convert::TryInto;
+use hashbrown::HashMap;
 
 use crate::operations::{BinOp, OpKind};
 use crate::semantics::{nze, Hir, HirKind, Nir, NirKind, NzEnv, VarEnv};
@@ -207,7 +207,8 @@ macro_rules! make_type {
 pub fn type_of_builtin<'cx>(cx: Ctxt<'cx>, b: Builtin) -> Hir<'cx> {
     use Builtin::*;
     let expr = match b {
-        Bool | Natural | Integer | Double | Text | Date | Time | TimeZone | Bytes => make_type!(Type),
+        Bool | Natural | Integer | Double | Text | Date | Time | TimeZone
+        | Bytes => make_type!(Type),
         List | Optional => make_type!(
             Type -> Type
         ),
@@ -623,15 +624,28 @@ fn apply_builtin<'cx>(
                     let divisor = 10u64.pow(*exponent);
                     let int_part = mantissa / divisor;
                     let frac_part = mantissa % divisor;
-                    format!("{:02}.{:0>width$}", int_part, frac_part, width = *exponent as usize)
+                    format!(
+                        "{:02}.{:0>width$}",
+                        int_part,
+                        frac_part,
+                        width = *exponent as usize
+                    )
                 };
-                Ret::Nir(Nir::from_text(format!("{:02}:{:02}:{}", h, min, seconds_str)))
+                Ret::Nir(Nir::from_text(format!(
+                    "{:02}:{:02}:{}",
+                    h, min, seconds_str
+                )))
             }
             _ => Ret::DoneAsIs,
         },
         (Builtin::TimeZoneShow, [n]) => match &*n.kind() {
             Num(NumKind::TimeZoneLit(positive, h, m)) => {
-                Ret::Nir(Nir::from_text(format!("{}{:02}:{:02}", if *positive { "+" } else { "-" }, h, m)))
+                Ret::Nir(Nir::from_text(format!(
+                    "{}{:02}:{:02}",
+                    if *positive { "+" } else { "-" },
+                    h,
+                    m
+                )))
             }
             _ => Ret::DoneAsIs,
         },

@@ -1,8 +1,8 @@
-use hashbrown::HashMap;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
+use hashbrown::HashMap;
 
 use crate::builtins::{Builtin, BuiltinClosure};
 use crate::operations::{BinOp, OpKind};
@@ -213,8 +213,10 @@ impl<'cx> Nir<'cx> {
                 }))
             }
             self_kind => HirKind::Expr(match self_kind {
-                NirKind::Var(..) | NirKind::AppliedBuiltin(..)
-                | NirKind::CustomBuiltinScope(..) | NirKind::ScopedCustomBuiltin(..) => {
+                NirKind::Var(..)
+                | NirKind::AppliedBuiltin(..)
+                | NirKind::CustomBuiltinScope(..)
+                | NirKind::ScopedCustomBuiltin(..) => {
                     unreachable!()
                 }
                 NirKind::LamClosure {
@@ -508,19 +510,25 @@ fn nir_contains_var<'cx>(nir: &Nir<'cx>, var: NzVar) -> bool {
         | NirKind::EmptyListLit(t)
         | NirKind::ListType(t)
         | NirKind::Assert(t) => nir_contains_var(t, var),
-        NirKind::NEListLit(elts) => elts.iter().any(|e| nir_contains_var(e, var)),
+        NirKind::NEListLit(elts) => {
+            elts.iter().any(|e| nir_contains_var(e, var))
+        }
         NirKind::TextLit(lit) => lit.iter().any(|c| match c {
             InterpolatedTextContents::Text(_) => false,
             InterpolatedTextContents::Expr(e) => nir_contains_var(e, var),
         }),
-        NirKind::RecordLit(kvs) => kvs.values().any(|v| nir_contains_var(v, var)),
-        NirKind::RecordType(kts) => kts.values().any(|v| nir_contains_var(v, var)),
-        NirKind::UnionType(kts) => kts.values().any(|v| {
-            v.as_ref().map_or(false, |t| nir_contains_var(t, var))
-        }),
-        NirKind::UnionConstructor(_, kts) => kts.values().any(|v| {
-            v.as_ref().map_or(false, |t| nir_contains_var(t, var))
-        }),
+        NirKind::RecordLit(kvs) => {
+            kvs.values().any(|v| nir_contains_var(v, var))
+        }
+        NirKind::RecordType(kts) => {
+            kts.values().any(|v| nir_contains_var(v, var))
+        }
+        NirKind::UnionType(kts) => kts
+            .values()
+            .any(|v| v.as_ref().map_or(false, |t| nir_contains_var(t, var))),
+        NirKind::UnionConstructor(_, kts) => kts
+            .values()
+            .any(|v| v.as_ref().map_or(false, |t| nir_contains_var(t, var))),
         NirKind::UnionLit(_, val, kts) => {
             nir_contains_var(val, var)
                 || kts.values().any(|v| {
