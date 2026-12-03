@@ -37,7 +37,7 @@ pub mod types {
     pub use dhall::semantics::{Hir, HirKind, ImportContent, ImportFetcher, ImportLocation, ImportLocationKind, ImportResponse, LocalPath, Nir, NirKind, NoImports, ResponseHeaders, TextLit};
     pub use dhall::syntax::{Expr, ExprKind, ImportMode, Label, NumKind, Span};
     pub use dhall::{Ctxt, Normalized, Parsed, Resolved, Typed};
-    pub use crate::conv::{DhallType, FromNir, IntoNir, NirExt, NirRecord, NirRecordBuilder};
+    pub use dhall_types::{DhallType, FromNir, IntoNir, NirExt, NirRecord, NirRecordBuilder};
     pub use crate::fetcher::{DefaultFetcher, FallbackFetcher};
     pub use crate::Lazy;
     pub use crate::ir::*;
