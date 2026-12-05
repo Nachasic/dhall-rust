@@ -17,7 +17,8 @@
 //! struct BuildInput { name: String, src: String }
 //!
 //! impl DhallType for BuildInput {
-//!     fn dhall_type() -> String { "{ name : Text, src : Text }".into() }
+//!     fn type_definition() -> String { "BuildInput : Type = { name : Text, src : Text }".into() }
+//!     fn type_name() -> String { "BuildInput" }
 //! }
 //!
 //! impl FromNir for BuildInput {
@@ -45,7 +46,8 @@ use dhall::syntax::{Label, NaiveDouble, NumKind};
 
 /// Produce the Dhall type expression for a Rust type.
 pub trait DhallType {
-    fn dhall_type() -> String;
+    fn type_definition() -> String;
+    fn type_name() -> String;
 }
 
 /// Extract a Rust value from a normalized Nir.
@@ -89,8 +91,11 @@ impl<'cx> NirExt<'cx> for Nir<'cx> {
 // --- String / Text ---
 
 impl DhallType for String {
-    fn dhall_type() -> String {
+    fn type_definition() -> String {
         "Text".into()
+    }
+    fn type_name() -> String {
+        Self::type_definition()
     }
 }
 
@@ -118,8 +123,11 @@ impl IntoNir for &str {
 // --- bool ---
 
 impl DhallType for bool {
-    fn dhall_type() -> String {
+    fn type_definition() -> String {
         "Bool".into()
+    }
+    fn type_name() -> String {
+        Self::type_definition()
     }
 }
 
@@ -141,8 +149,11 @@ impl IntoNir for bool {
 // --- u64 / Natural ---
 
 impl DhallType for u64 {
-    fn dhall_type() -> String {
+    fn type_definition() -> String {
         "Natural".into()
+    }
+    fn type_name() -> String {
+        Self::type_definition()
     }
 }
 
@@ -164,8 +175,11 @@ impl IntoNir for u64 {
 // --- i64 / Integer ---
 
 impl DhallType for i64 {
-    fn dhall_type() -> String {
+    fn type_definition() -> String {
         "Integer".into()
+    }
+    fn type_name() -> String {
+        Self::type_definition()
     }
 }
 
@@ -187,8 +201,11 @@ impl IntoNir for i64 {
 // --- f64 / Double ---
 
 impl DhallType for f64 {
-    fn dhall_type() -> String {
+    fn type_definition() -> String {
         "Double".into()
+    }
+    fn type_name() -> String {
+        Self::type_definition()
     }
 }
 
