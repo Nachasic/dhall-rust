@@ -11,14 +11,24 @@ use syn::{
     FieldsNamed, Ident,
 };
 
+fn dhall_type_name_impl(name_str: &str) -> proc_macro2::TokenStream {
+    quote! {
+        fn type_name() -> ::dhall_types::__private::string::String {
+            ::dhall_types::__private::format!("{}", #name_str)               
+        }
+    }
+}
+
 fn dhall_type_for_struct_unit(name: &Ident) -> proc_macro2::TokenStream {
     let name_str = name.to_string();
+    let name_impl = dhall_type_name_impl(&name_str);
 
     quote! {
         impl ::dhall_types::DhallType for #name {
-            fn dhall_type() -> ::dhall_types::__private::string::String {
-                ::dhall_types::__private::format!("{} : Type = {{}}", #name_str)
+            fn type_definition() -> ::dhall_types::__private::string::String {
+                ::dhall_types::__private::String::from("{}")
             }
+            #name_impl
         }
     }
 }
@@ -28,20 +38,25 @@ fn dhall_type_for_struct_named(
     fields: &FieldsNamed,
 ) -> proc_macro2::TokenStream {
     let name_str = name.to_string();
+    let name_impl = dhall_type_name_impl(&name_str);
     let fields_processed = fields.named.iter().map( |field| {
         // Field identifiers are always safe to unwrap inside named structs
         let field_name = &field.ident.clone().unwrap();
         let field_name_str = field_name.to_string();
         let ty = &field.ty;
 
-        quote! { ::dhall_types::__private::format!("{} : {}", #field_name_str, <#ty as ::dhall_types::DhallType>::dhall_type()) }
+        quote! { ::dhall_types::__private::format!("{} : {}", #field_name_str, <#ty as ::dhall_types::DhallType>::type_name()) }
     } );
+    let type_definition = quote! { 
+        fn type_definition() -> ::dhall_types::__private::string::String {
+            let fields = ::dhall_types::__private::vec![ #(#fields_processed),* ];
+            ::dhall_types::__private::format!("{{ {} }}", fields.join(", "))
+        }
+    };
     quote! {
         impl ::dhall_types::DhallType for #name {
-            fn dhall_type() -> ::dhall_types::__private::string::String {
-                let fields = ::dhall_types::__private::vec![ #(#fields_processed),* ];
-                ::dhall_types::__private::format!("{} : Type = {{ {} }}", #name_str, fields.join(", "))
-            }
+            #type_definition
+            #name_impl
         }
     }
 }
