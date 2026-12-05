@@ -120,6 +120,15 @@ impl IntoNir for &str {
     }
 }
 
+impl DhallType for &str {
+    fn type_definition() -> String {
+        "Text".into()
+    }
+    fn type_name() -> String {
+        Self::type_definition()
+    }
+}
+
 // --- bool ---
 
 impl DhallType for bool {
